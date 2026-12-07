@@ -2683,21 +2683,24 @@ try {
       ok(/id="veilBtns"/.test(seaSrc) && /index\.html\?next=sea/.test(seaSrc)
          && /H\.sacred/.test(seaSrc),
         '跃：只有神圣结局才显示「下一关 / 返回首页」');
-      // 【用户 2026-12-07】集齐六个音 = 自动死亡，不再要求玩家去撞死或下潜到极限。
-      ok(/this\._sacredIn = 2\.6/.test(seaGameSrc)
-         && /this\._sacredIn -= dt/.test(seaGameSrc)
-         && /_beginSacred\(\)/.test(seaGameSrc),
-        '跃：第六个音接上后 2.6 秒自动进入神圣结局（三条死法收敛到 _beginSacred）');
+      // 【用户 2026-12-07】集齐六个音 = 持续快速掉血 + 边框轻闪，流干才死。
+      ok(/this\.doom = true/.test(seaGameSrc)
+         && /this\._doomRate = Math\.max\(0\.05, this\.hp \/ 6\.0\)/.test(seaGameSrc)
+         && /this\.hp = Math\.max\(0, this\.hp - this\._doomRate \* dt\)/.test(seaGameSrc)
+         && /_die\('hp'\)/.test(seaGameSrc),
+        '跃：集齐六个音后持续快速掉血（约 6 秒），流干才进神圣结局');
+      ok(/id="bleedWarn"/.test(seaSrc) && /@keyframes bleedflash/.test(seaSrc)
+         && /H\.doom/.test(seaSrc),
+        '跃：失血期间屏幕边框轻闪提醒（#bleedWarn）');
       // 结局页只留玩家认过的句子：自撰的"海终于干净了…"必须消失。
       ok(!/海终于干净了/.test(seaSrc)
          && /鱼儿又跃出海面，珊瑚在海底蜿蜒。/.test(seaSrc)
          && /还是说　有人类就无解/.test(seaSrc),
         '跃：结局页没有自撰文案，恢复「鱼儿又跃出海面…／还是说　有人类就无解」');
-      // 血字：不许有黑色底板，必须有字内流痕 + 血珠下淌。
-      ok(!/#lyric\.blood\s*\{[^}]*background:\s*linear-gradient/.test(seaSrc)
-         && /@keyframes bloodDrip/.test(seaSrc)
-         && /-webkit-background-clip: text/.test(seaSrc),
-        '跃：血字去掉黑色底板，改成字内流痕 + 血珠往下淌');
+      // 歌词回到普通样式：血字那套 CSS 必须整块消失。
+      ok(!/#lyric\.blood/.test(seaSrc) && !/bloodDrip/.test(seaSrc)
+         && !/lyricBlood/.test(seaSrc),
+        '跃：歌词恢复普通样式（血字 / 血痕样式已整块移除）');
       // 只查"字符串字面量"，不查注释：注释里会写"删掉了哪一句"，那是档案。
       ok(!/'海面更亮了。'|'冰山在响。'|'这里已经没有干净的水了。'|'你把它交出去了。它没有回来。'|'按住别松 —— 再跃一次就回去了。'|'想回去：沉下去，再冲上来。'/.test(seaGameSrc),
         '跃：上一版被删掉的提示语没有再回来');

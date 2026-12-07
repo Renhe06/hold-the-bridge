@@ -334,9 +334,10 @@ export class SeaGame {
     this.sacredT = 0;
     this.clearK = 0;           // 世界被洗干净的程度 0→1
     this._sacredIdx = -1;
-    // 【用户 2026-12-07】集齐六个音 = 它自己沉下去，不用玩家再去撞死。
-    // 留 2.6 秒：够听完第六个音、看清"它接上了你的第 6 个音"。
-    this._sacredIn = 0;
+    // 【用户 2026-12-07】集齐六个音之后**不是立刻死**：它开始快速失血，
+    // 边框轻轻闪，给 6 秒缓冲。血只出不进，流干才沉下去。
+    this.doom = false;
+    this._doomRate = 0;
     // 献祭：整局只有一件东西可以丢
     this.necklace = true;
     this.sacrificeT = 0;
@@ -825,15 +826,15 @@ export class SeaGame {
     // 歌词计时：所有模式共用（神圣结局的八句也走这一条）
     this.verseT = Math.max(0, this.verseT - dt);
 
-    // ---- 六个音齐了：2.6 秒后它自己沉下去 ----
-    // 【用户 2026-12-07】"集齐所有音符后自动死亡触发神圣结局"。
-    // 这里 return 掉这一帧的其余逻辑：mode 已经变了，再往下跑就是拿
-    // 'sacred' 的身份走 'play' 的分支。
-    if (this.mode === 'play' && this._sacredIn > 0) {
-      this._sacredIn -= dt;
-      if (this._sacredIn <= 0) {
-        this._beginSacred();
-        this.sea.motif({ vol: 0.07 });
+    // ---- 六个音齐了：它在失血，流干就沉下去 ----
+    // 【用户 2026-12-07】"不要直接死亡，持续快速掉血，边框轻微闪烁提醒，
+    // 给 5s 以上缓冲失血而死"。所以这里不是倒计时到点即死，是**真的在掉血**：
+    // 玩家还能游、还能躲钩子，但血只出不进。速率按"当前血量 / 6 秒"算，
+    // 满血和残血都是同一段告别，不会出现刚集齐就秒死。
+    if (this.mode === 'play' && this.doom) {
+      this.hp = Math.max(0, this.hp - this._doomRate * dt);
+      if (this.hp <= 0) {
+        this._die('hp');
         return;
       }
     }
@@ -1237,14 +1238,29 @@ export class SeaGame {
   }
 
   /**
+   * 六个音齐了：它开始失血。
+   *
+   * 【用户 2026-12-07】"不要直接死亡，持续快速掉血，同时边框轻微闪烁提醒，
+   * 给 5s 以上缓冲失血而死"。所以这里只点一个开关，不碰 mode ——
+   * 玩家还有 6 秒可以游、可以躲，血一直往下掉，掉到 0 才走 _die('hp') → 神圣结局。
+   *
+   * 速率 = 当前血量 / 6 秒：残血时不会"刚集齐就秒死"，满血时也不会拖过 6 秒。
+   */
+  _startDoom() {
+    if (this.doom || this.mode !== 'play') return;
+    this.doom = true;
+    this._doomRate = Math.max(0.05, this.hp / 6.0);
+    this.sea.call({ pan: 0, base: 58, dur: 2.6, vol: 0.10, reach: 0.2 });
+  }
+
+  /**
    * 进入神圣结局。
    *
-   * 【用户 2026-12-07】"集齐所有音符后自动死亡触发神圣结局" ——
-   * 所以这里不是"死法之一"，是**集齐的后果**。三条路收敛到这一个函数：
-   *   ① 第六个音接上，2.6 秒倒计时走完（主路，见 update）
+   * 【用户 2026-12-07】集齐六个音之后失血而死 → 神圣结局。三条路收敛到这里：
+   *   ① 失血流干（主路，见 update 的 doom）
    *   ② 集齐之后又撞死（钩子、塑料、缺氧，见 _die）
    *   ③ 集齐之后自己沉到极限（见 _end('B')）
-   * 三条路的画面完全一致：它翻过去、慢慢沉底、海被洗干净、八句血字。
+   * 三条路的画面完全一致：它翻过去、慢慢沉底、海被洗干净、八句歌词。
    */
   _beginSacred() {
     if (this.mode !== 'play') return;
@@ -1255,7 +1271,8 @@ export class SeaGame {
     this.deadRoll = 0;
     this.clearK = 0;
     this._sacredIdx = -1;
-    this._sacredIn = 0;
+    this.doom = false;
+    this._doomRate = 0;
     this.hint = '';
     this.held = false;
     this.singing = false;
@@ -1269,7 +1286,8 @@ export class SeaGame {
     this.hint = '';
     this.held = false;
     this.singing = false;
-    this._sacredIn = 0;
+    this.doom = false;
+    this._doomRate = 0;
     this.sea.call({ pan: 0, base: reason === 'hp' ? 62 : 70, dur: 4.6, vol: 0.12, reach: 0.15 });
     // 集齐六个音之后，任何死法都是神圣结局：同样的"沉底"，
     // 但海会在它沉下去的过程中被洗干净，八句血字依次浮出。
@@ -1538,9 +1556,9 @@ export class SeaGame {
     m.resp = 0;
     this.voices = this.sea.addVoice ? this.sea.addVoice() : Math.min(7, this.voices + 1);
     this.codex.push({ name: SEA_STRATA[m.idx].name, depth: m.depth, voice: this.voices });
-    // 【用户 2026-12-07】六个音齐了，它就该走了 —— 不是"再去死一次"。
-    // 倒计时放在 update 里走，不在这里 setTimeout：暂停、后台、无头都跟着同一套时钟。
-    if (this.codex.length >= this.mates.length) this._sacredIn = 2.6;
+    // 【用户 2026-12-07】六个音齐了，它开始失血 —— 不是"再去死一次"。
+    // 掉血放在 update 里走，不在这里 setTimeout：暂停、后台、无头都跟着同一套时钟。
+    if (this.codex.length >= this.mates.length) this._startDoom();
     // 用户定版："靠近要自动回应" —— 所以这句话不是"你按对了"，
     // 是它自己开口。措辞必须换成它做主语，不然读起来像操作成功的提示。
     this.hint = `它接上了你的第 ${this.voices} 个音。`;
@@ -4949,9 +4967,9 @@ export class SeaGame {
     // 【用户 2026-12-07】删掉三句（你被看见了 / 按住别松 / 想回去）：
     // 底部的优先级现在只剩"正在回应 > 快没血 > 快没气 > 附近没歌声"。
     let hint = this.hint;
-    // 六个音齐了的那 2.6 秒不抢话：这一局最后一句是"它接上了你的第 6 个音"，
-    // 不能被"附近没有歌声"顶掉（那时确实一只都不剩了）。
-    if (this.mode === 'play' && this._sacredIn <= 0) {
+    // 六个音齐了之后（失血那 6 秒）不抢话：这一局最后一句是
+    // "它接上了你的第 6 个音"，不能被"附近没有歌声"顶掉（那时确实一只都不剩了）。
+    if (this.mode === 'play' && !this.doom) {
       const m = this.mate;
       if (m && m.found && !m.answered) {
         hint = (m.foundT || 0) < 1.2 ? '停下回应同伴的歌声。' : '正在回应歌声。';
@@ -4981,6 +4999,8 @@ export class SeaGame {
       lyricBlood: this.verseBlood,
       // ---- 神圣结局 ----
       sacred: this.sacred,
+      // 集齐六个音之后的失血状态：HUD 拿它点亮屏幕边框（没有新文案）
+      doom: this.doom,
       clear: this.clearK,
       oxygen: clamp(this.oxy, 0, 1),
       oxySec: Math.ceil(clamp(this.oxy, 0, 1) * OXY_SEC),

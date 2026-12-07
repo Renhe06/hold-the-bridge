@@ -281,109 +281,22 @@ window.addEventListener('error', (e) => {
     background: rgba(4, 14, 20, .52); box-shadow: none;
   }
 
-  /* ---- 血字歌词：神圣结局的八句 ----
-     【用户 2026-12-07】不要黑色底板，要"字真的在流血，血在往下流"。
-     三层叠出来：
-       ① 字面本身是暗红渐变（上深、下更黑，像被重力往下拽）；
-       ② 字里有一条湿痕循环下落（background-clip:text，只在笔画里看得见）；
-       ③ 字下挂两批血珠，错开半个周期往下淌、拉长、淡出。
-     没有底板，字就得自己压得住亮起来的海 —— 靠父层一层很淡的暗红投影。 */
-  #lyric.blood {
-    padding: 22px 26px 96px;
-    background: none;
-    /* 注意：这里不能加 filter。父层一旦有 filter，滤镜区域就是它的 border box，
-       挂在字下面 96px 的血痕会被整块裁掉（2026-12-07 实拍踩过）。
-       暗边交给 .t 的 text-shadow。 */
+  /* ---- 集齐六个音之后：它在失血，屏幕边框轻轻闪 ----
+     【用户 2026-12-07】"持续快速掉血，同时边框轻微闪烁提醒，给 5s 以上缓冲"。
+     比 #oflash（缺氧最后 5 秒）弱一档：那是"马上要死"，这是"正在死"。
+     谷底 0.22 而不是 0：闪烁不能闪到看不见，余光只抓得住变化。
+     注意 .on 的静态 opacity 必须自己就看得见 —— 动画不跑时（无头/后台）不能消失。 */
+  #bleedWarn {
+    position: fixed; inset: 0; z-index: 7; pointer-events: none; opacity: 0;
+    border: 2px solid rgba(255, 86, 68, .50);
+    box-shadow: inset 0 0 46px 10px rgba(220, 46, 32, .26),
+                inset 0 0 6px 1px rgba(255, 128, 104, .38);
+    transition: opacity .3s ease;
   }
-  #lyric.blood .t {
-    position: relative;
-    color: #a5140e;              /* 不支持 background-clip 时的兜底 */
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: .28em; text-indent: .28em;
-    line-height: 1.9;
-    /* 字脚往下压一层暗红：血不是浮在字面上，是从笔画底下积出来的。
-       最远那两层是"洇开"的痕迹 —— 只压 10px，再多就成了投影。 */
-    text-shadow:
-      0 1px 0 rgba(96, 6, 4, .88),
-      0 2px 1px rgba(88, 5, 3, .62),
-      0 5px 3px rgba(74, 4, 2, .42),
-      0 10px 6px rgba(60, 3, 2, .24);
-    animation: bloodIn .9s ease both;
-  }
-  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
-    #lyric.blood .t {
-      background-image:
-        /* ① 湿痕：一条窄亮带，从字顶扫到字底 */
-        linear-gradient(180deg, rgba(255, 128, 100, 0) 0%, rgba(255, 128, 100, .72) 3.4%, rgba(255, 128, 100, 0) 8%),
-        /* ② 顶部湿光：新鲜的血是亮的，干了才发黑 */
-        linear-gradient(180deg, rgba(255, 156, 128, .55) 0%, rgba(255, 156, 128, 0) 16%),
-        /* ③ 血本身：上深下更黑 */
-        linear-gradient(180deg, #7c0a07 0%, #b81a12 34%, #d93a26 52%, #8d100b 78%, #420503 100%);
-      background-size: 100% 100%, 100% 100%, 100% 100%;
-      background-repeat: no-repeat;
-      background-position: 0 -100%, 0 0, 0 0;
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      animation: bloodFlow 4.2s linear infinite, bloodIn .9s ease both;
-    }
-  }
-  @keyframes bloodFlow {
-    from { background-position: 0 -100%, 0 0, 0 0; }
-    to   { background-position: 0 100%, 0 0, 0 0; }
-  }
-  /* 血珠：两批，各自错开 2.2 秒 —— 任何一帧都至少有三四滴挂在字下面，
-     看起来是"一直在滴"，不是"齐刷刷滴一下"。
-     横向只占中间 24%：短句（6 字）也不会让血滴落在空处。 */
-  #lyric.blood .t::before,
-  #lyric.blood .t::after {
-    content: '';
-    position: absolute;
-    left: 40%; right: 40%;
-    top: 51%;
-    height: 96px;
-    filter: blur(.35px);
-    pointer-events: none;
-    background-repeat: no-repeat;
-    /* 以顶边为锚点纵向拉长：血是**从笔画里淌出来**的，
-       不是一颗一颗掉下来的 —— 位移会让它和字之间出现一道空隙。 */
-    transform-origin: 50% 0;
-    animation: bloodDrip 5.2s ease-in-out infinite;
-  }
-  /* 每条血痕是一颗被拉长的"水滴"：横向软边、纵向从上往下淡出。
-     四条的粗细/长度/起点都不同，同一帧里才像真的在流。
-     尺寸按 1x 屏幕定：3px 宽的血痕在手机上只剩一个像素，必须给到 6~8px。 */
-  #lyric.blood .t::before {
-    background-image:
-      linear-gradient(180deg, rgba(210, 36, 24, .98) 0%, rgba(154, 15, 10, .86) 46%, rgba(112, 9, 6, .42) 78%, rgba(92, 6, 4, 0) 100%),
-      linear-gradient(180deg, rgba(188, 24, 15, .96) 0%, rgba(138, 12, 8, .82) 48%, rgba(102, 8, 5, .40) 80%, rgba(86, 5, 3, 0) 100%),
-      linear-gradient(180deg, rgba(216, 44, 30, .96) 0%, rgba(160, 16, 10, .84) 44%, rgba(116, 10, 6, .40) 76%, rgba(94, 6, 4, 0) 100%),
-      linear-gradient(180deg, rgba(176, 20, 12, .94) 0%, rgba(128, 11, 7, .80) 50%, rgba(96, 7, 5, .38) 82%, rgba(82, 5, 3, 0) 100%);
-    background-size: 3px 62px, 4px 44px, 2.5px 34px, 3.5px 52px;
-    background-position: 4% 0, 32% 7px, 68% 15px, 96% 3px;
-  }
-  #lyric.blood .t::after {
-    background-image:
-      radial-gradient(ellipse 3.2px 24px at 50% 0%, rgba(198, 28, 18, .96) 0%, rgba(146, 13, 9, .88) 44%, rgba(108, 8, 6, .48) 76%, rgba(90, 6, 4, 0) 100%),
-      radial-gradient(ellipse 4.7px 33px at 50% 0%, rgba(214, 40, 28, .96) 0%, rgba(158, 16, 10, .88) 42%, rgba(114, 9, 6, .48) 74%, rgba(94, 6, 4, 0) 100%),
-      radial-gradient(ellipse 3.5px 19px at 50% 0%, rgba(172, 19, 11, .94) 0%, rgba(124, 10, 7, .84) 46%, rgba(94, 7, 5, .44) 78%, rgba(80, 5, 3, 0) 100%);
-    background-size: 6.5px 48px, 9.5px 66px, 7px 38px;
-    background-position: 14% 16px, 52% 2px, 84% 10px;
-    animation-delay: 2.2s;
-  }
-  /* 关键：任何一帧都要看得见。上一版从 scaleY(.14)/opacity 0 长起来，
-     浏览器不跑动画时（无头、后台标签、省电模式）整层直接消失。 */
-  @keyframes bloodDrip {
-    0%   { transform: scaleY(.82) translateY(0); opacity: .90; }
-    55%  { transform: scaleY(1.20) translateY(2px); opacity: 1; }
-    100% { transform: scaleY(.82) translateY(0); opacity: .90; }
-  }
-  #lyric.blood .d { color: rgba(168, 44, 34, .82); }
-  @keyframes bloodIn {
-    0% { opacity: 0; filter: blur(2.4px); transform: translateY(4px) scale(.985); }
-    100% { opacity: 1; filter: blur(0); transform: translateY(0) scale(1); }
+  #bleedWarn.on { opacity: .55; animation: bleedflash 1.6s ease-in-out infinite; }
+  @keyframes bleedflash {
+    0%, 100% { opacity: .22; }
+    50% { opacity: .62; }
   }
 
   /* ---- 每波的歌词：开场两秒，然后交给玩家 ---- */
@@ -431,6 +344,8 @@ window.addEventListener('error', (e) => {
 <canvas id="cv"></canvas>
 <!-- 缺氧警戒：只在最后 5 秒亮，边框闪红（见 #oflash 的注释） -->
 <div id="oflash"></div>
+<!-- 失血警戒：集齐六个音之后一直亮着，轻闪，直到血流光（见 #bleedWarn 的注释） -->
+<div id="bleedWarn"></div>
 
 <div id="hud">
   <div class="wave" id="hWave"></div>
@@ -507,6 +422,7 @@ const elOxy = document.getElementById('hOxy');            // 条里的秒数
 const elOxyMeter = document.getElementById('hOxyMeter');
 const elOxyFill = document.getElementById('hOxyFill');
 const elOFlash = document.getElementById('oflash');
+const elBleedWarn = document.getElementById('bleedWarn');
 const elHp = document.getElementById('hHp');
 const elHpBar = elHp.firstElementChild;
 const elBand = document.getElementById('hBand');
@@ -664,9 +580,9 @@ if (Q.get('codex') != null) {
     game.codex.push({ name: '', depth: game.mates[i].depth, voice: i + 2 });
   }
   game.voices = Math.min(7, 1 + n);
-  // 六个音齐了就等于"它该走了"：和真实路径（_answer 里置 2.6）保持一致，
-  // 这样 ?codex=6 才能验到自动沉底，而不是停在原地等玩家撞死。
-  if (n >= game.mates.length) game._sacredIn = 2.6;
+  // 六个音齐了 = 开始失血（和真实路径一致），这样 ?codex=6 才能验到
+  // "边框闪 + 血条一路掉 + 流干才沉下去"，而不是停在原地等玩家撞死。
+  if (n >= game.mates.length) game._startDoom();
 }
 // 调试：?dives=N 以前是世界阶段；现在阶段跟着**污染量**走，
 // 所以这个参数改成写 soil（截图对比海面用），保持旧链接还能用。
@@ -1002,6 +918,10 @@ function syncDom() {
   // 最后 5 秒：边框闪，直到死亡（mode 变了）或者把气换回来
   domSet(elOFlash, 'on', H.mode === 'play' && H.oxySec <= 5,
     (v) => elOFlash.classList.toggle('on', v));
+  // 集齐六个音之后的失血：边框一直轻闪，直到血条见底。
+  // 和缺氧闪红分开两个元素：一个是"马上要死"，一个是"正在死"，不该同一条曲线。
+  domSet(elBleedWarn, 'on', H.mode === 'play' && !!H.doom,
+    (v) => elBleedWarn.classList.toggle('on', v));
 
   // 血条：只有失血才动。扣到 1/3 以下整条转暗红。
   // 闪一下用 CSS 动画 + 强制重排重触发，不另建定时器（后台标签页里定时器会漂）。
@@ -1077,7 +997,6 @@ function syncDom() {
       const [tEl, dEl] = elLyric.children;
       tEl.textContent = H.lyricLine;
       dEl.textContent = H.lyricName || '';
-      elLyric.classList.toggle('blood', !!H.lyricBlood);
       lyricT = 3.4;
     }
   });
@@ -1089,10 +1008,8 @@ function syncDom() {
     const [tEl, dEl] = elLyric.children;
     tEl.textContent = H.lyricLine || '';
     dEl.textContent = H.lyricName || '';
-    // 血字动画要每句重放：先摘掉类、强制一次重排，再挂回去
-    elLyric.classList.remove('blood');
-    void elLyric.offsetWidth;
-    elLyric.classList.toggle('blood', !!H.lyricBlood);
+    // 【用户 2026-12-07】歌词恢复普通样式（不再有血字），所以也不需要在
+    // 换句时"摘类→重排→挂类"重放动画了。
     lyricT = 0;
   }
   lyricT = Math.max(0, lyricT - 0.06);
