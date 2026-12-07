@@ -168,58 +168,91 @@ const DMG_PLASTIC = 0.055;
 const DMG_OUTFALL = 0.10;
 
 /**
- * 歌词的七段，现在不是七关，而是**一根水柱上的七段深度**。
+ * 歌词的七段。**现在不是"七段深度"，是七个时刻。**
  *
- * 所有内容按世界深度一次性生成（见 _buildWorld），游到哪一段就看见哪一段，
- * 没有"进入下一关"这种切换。这样玩家看见的是一条连续变坏的路，
- * 而不是七个换了背景的房间。
+ * 【用户 2026-12-07】把歌词从"潜到某个深度就换一段"改成"发生了什么就唱什么"：
+ * 进游戏、第一次下潜、游到沉船、第一次带血跃出水面、被鱼钩划伤、在冰山附近跃出。
+ * 深度只是触发条件之一，不再是叙事本身 —— 玩家不该为了听下一句歌去凑深度。
  *
- *   d      这一段从多深开始
+ *   d      旧版深度（保留给 F2 / F7 这两条"下潜到某处"的时刻）
  *   mate   这一段有没有同类（null = 白跑）
- *   name   歌词原句
- *   line   这一段的一句话（只在 HUD 顶部出现，不打断操作）
+ *   name   段名（HUD 顶部 / 歌词副标题）
+ *   line   歌词原句
  */
 export const SEA_STRATA = [
   {
-    // 第一只不再放在正中央：它在左边的静海里。玩家得先学会"横着游"，
-    // 才配谈"往下潜"。位置也不远（0.57 屏），第一次寻找不该是长途。
+    // F1 刚进入游戏时。第一只不再放在正中央：它在左边的静海里。
     d: 0.00, mate: [0.16, -1.35],
     name: '海洋静谧依旧',
     line: '我用背鳍裁开起伏的褶皱',
   },
   {
+    // F2 第一次下潜到 0.20（用户没有改这一条）。
     d: 0.20, mate: [0.34, -2.55],
     name: '乳白色蜉蝣',
     line: '它竟不会腐朽　总是陪我徜徉渐暖的洋流',
   },
   {
-    // 从这一只开始回到中间：左边是静海，中间是猎场。
+    // F3 游到沉船附近时。
     d: 0.38, mate: [0.52, -0.30],
     name: '是那沉没的舰',
-    line: '是那盏灯塔在忽明忽灭',
+    line: '唱贪婪的盛宴　唱宝藏的航线',
   },
   {
+    // F4 首次流血且跃出海面时。
     d: 0.54, mate: [0.68, 0.60],
     name: '血引来了海鸥',
     line: '我在漏网之后　留下了伤口',
   },
   {
+    // F5 被鱼钩划伤时。
     d: 0.70, mate: [0.84, 1.60],
     name: '当泛滥的鱼钩',
     line: '让所有变稀有　海上谁领唱满载而去的歌',
   },
   {
+    // F6 在冰山附近跃出时。
     d: 0.84, mate: [0.96, 2.50],
     name: '看疯狂的实验',
     line: '看冰山在崩裂　看沥青在蔓延',
   },
   {
-    // 最后一段没有同类：到这里已经没有歌可以回应了，只剩下珊瑚。
-    // 这也是"6 只"的落点 —— 六只全部可达，不再有一只故意藏在 1.18。
+    // F7 下潜到 0.92（用户没有改这一条）。最后一段没有同类。
     d: 0.94, mate: null,
     name: '珊瑚在海底蜿蜒',
     line: '我看见　最美丽的花园',
   },
+];
+
+/**
+ * 跃出海面时的两句（用户 2026-12-07 新增）。
+ * 触发条件一样，交替着用 —— 所以它不在 SEA_STRATA 里：
+ * 它没有同伴、没有深度，只是"你把头探出去"这件事的两句回声。
+ */
+const SURFACE_VERSES = [
+  { name: '月光无声弹奏', line: '我深情地唱着听不见的歌' },
+  { name: '那无尽的夜', line: '那盏灯塔在忽明忽灭' },
+];
+
+/** 海底废墟宫殿旁那颗珍珠。游到附近时唱这一句。 */
+const PALACE_VERSE = { name: '那沉睡的宫殿', line: '若交出海底项链，我们能不能幸免。' };
+
+/**
+ * 神圣结局的八句（用户 2026-12-07）。
+ *
+ * 只有集齐六个音再死才会出现：海一点点变清、塑料/钩/网/沉船一件件消失，
+ * 这八句按顺序浮出来，血字样式。它是"死"的另一种写法 ——
+ * 不是被这片海弄死，是把自己还给它。
+ */
+const SACRED_LINES = [
+  '唱给沉没的舰',
+  '唱给无尽的夜',
+  '唱给这世界在慢慢下潜',
+  '唱给成真的寓言',
+  '唱给书里的图鉴',
+  '唱给归来的舰',
+  '唱给满星的夜',
+  '我听见　你无声的永别',
 ];
 
 /** 兼容旧引用：外部只拿它当"一共有几段"。 */
@@ -283,6 +316,27 @@ export class SeaGame {
     this.pullOut = false;
     this._upFrom = null;   // 这一趟上浮是从多深开始的（决定能不能跃出水面）
     this.hint = '';
+    // ---- 歌词时刻（用户 2026-12-07）----
+    // 不再是"深度段"，是"这一下发生了什么"。verse 是当前这一句，
+    // verseSeq 每次换词自增（前端靠它判断该不该改字），verseT 是它还剩几秒。
+    this.verse = null;
+    this.verseSeq = 0;
+    this.verseT = 0;
+    this.verseBlood = false;
+    this._cueDone = {};        // 每个事件只唱一次
+    this._surfaceFlip = 0;     // 跃出海面两句交替
+    this._verseCd = 0;
+    this._breached = false;    // 这一帧刚破水
+    this._hookCut = false;     // 刚被鱼钩划伤
+    this._lastNearCue = null;
+    // ---- 神圣结局（集齐六个音之后死）----
+    this.sacred = false;
+    this.sacredT = 0;
+    this.clearK = 0;           // 世界被洗干净的程度 0→1
+    this._sacredIdx = -1;
+    // 【用户 2026-12-07】集齐六个音 = 它自己沉下去，不用玩家再去撞死。
+    // 留 2.6 秒：够听完第六个音、看清"它接上了你的第 6 个音"。
+    this._sacredIn = 0;
     // 献祭：整局只有一件东西可以丢
     this.necklace = true;
     this.sacrificeT = 0;
@@ -300,6 +354,7 @@ export class SeaGame {
     this.visionT = 0;
     this.visionK = 0;
     this.blood = [];           // 血雾：受伤的证据，海鸥看的方向
+    this.hasBled = false;      // 这一局流过血没有（歌词 F4 的条件，和 scars 无关）
     // ---- 伤：环境留在它身上的东西，一条都消不掉 ----
     // 这三样不是特效，是"你被这片海改造过"的账本。它们跟着鲸体走，
     // 玩家每次下潜都能看见自己上一次贪心留下的代价。
@@ -359,6 +414,7 @@ export class SeaGame {
         lat0: S.mate[1],
         drift: 0,
         found: false,
+        foundT: 0,          // 刚找到的那 1.2 秒说"停下回应"，之后说"正在回应"
         resp: 0,
         nextCall: 1.2 + rnd() * 2.6,
         glow: 0,
@@ -525,6 +581,10 @@ export class SeaGame {
     // =====================================================================
     out.push({ type: 'tank' });
     out.push({ type: 'palace', lat: 2.10 });
+    // 【用户 2026-12-07】"在海底深渊的废墟宫殿附近新增一个极其漂亮的珍珠沉在海底"。
+    // 它不参与玩法，是这一关最后一处"还值得看一眼"的东西 ——
+    // 深度 1.06 正好落在海床上沿（BED_D = 1.17），玩家在 1.00 的极限处能贴着它。
+    out.push({ type: 'pearl', lat: 2.34, depth: 1.06, ph: rnd() * TAU });
     out.push({ type: 'feast', lat: 1.42 });
     out.push({ type: 'route', lat: 1.02, lat2: 2.62 });
     out.push({ type: 'harpoon', lat: 2.72 });
@@ -532,6 +592,10 @@ export class SeaGame {
     out.push({ type: 'book', lat: 1.62, depth: 1.135 });
 
     this.kit = out;
+    // 歌词时刻要反复问"沉船 / 珍珠 / 冰山在哪"。一次找好，别每帧扫 64 件。
+    this._wreckEnt = out.find((t) => t.type === 'wreck') || null;
+    this._pearlEnt = out.find((t) => t.type === 'pearl') || null;
+    this._bergEnt = out.find((t) => t.type === 'berg') || null;
   }
 
   /** 「鱼群翩翩舞动」——它们不参与玩法，但水里有没有活物是两回事。 */
@@ -561,6 +625,9 @@ export class SeaGame {
    * 周围就少一点东西。这不是提示，是"万物正在被消灭"的体感。
    */
   get life() {
+    // 神圣结局：海被洗干净，生命密度跟着回来 ——
+    // 海雪、浮游生物、光柱都是读这一条，所以"海活了"不是一句旁白。
+    if (this.sacred) return clamp(0.08 + this.clearK * 0.92, 0.08, 1);
     return clamp(1 - this.depth * 0.92, 0.08, 1);
   }
 
@@ -576,12 +643,17 @@ export class SeaGame {
    * 也在变，所以画面上永远有东西在动，而不是"卡在某一档等着跳"。
    */
   get stage() {
-    return Math.min(4, Math.floor(this.soil * 4.4));
+    // 神圣结局里海被洗干净：档位跟着 clearK 退回 0。
+    return Math.min(4, Math.floor(this.soil * (1 - this.clearK) * 4.4));
   }
 
-  /** 浑浊度（0~1）：水从藏蓝丝绸变成褐绿的汤。就是身上的污染量本身。 */
+  /**
+   * 浑浊度（0~1）：水从藏蓝丝绸变成褐绿的汤。
+   * 神圣结局里它跟着 clearK 一起退干净 —— 不是换一张水色贴图，
+   * 是这一局攒下来的脏真的被洗掉了。
+   */
   get murk() {
-    return clamp(this.soil, 0, 1);
+    return clamp(this.soil * (1 - this.clearK), 0, 1);
   }
 
   /** 珊瑚的健康度：1 = 彩色家园，0 = 白骨。幻象时强制回到 1。 */
@@ -589,11 +661,96 @@ export class SeaGame {
     return this.visionK > 0 ? Math.max(1 - this.murk, this.visionK) : 1 - this.murk;
   }
 
-  /** 当前深度属于哪一段歌词。 */
+  /** 当前深度落在哪一段（旧接口，只给调试/兼容用；歌词已经改成事件驱动）。 */
   get cur() {
     let out = SEA_STRATA[0];
     for (const S of SEA_STRATA) if (this.depth >= S.d - 0.03) out = S;
     return out;
+  }
+
+  /**
+   * 换一句词。verseSeq 自增是给 DOM 用的：前端只认序号，
+   * 不猜"段名有没有变"（同名歌词也会重播）。
+   */
+  _say(v, t = 3.4, blood = false) {
+    if (!v) return;
+    this.verse = v;
+    this.verseSeq += 1;
+    this.verseT = t;
+    this.verseBlood = blood;
+    this.strataFlash = 1;
+  }
+
+  /**
+   * 歌词时刻（用户 2026-12-07 定版）。
+   *
+   * 七段歌词 + 跃出海面的两句 + 宫殿珍珠，全部由"发生了什么"触发：
+   *   F1 刚进入游戏　　F2 第一次下潜到 0.20　　F3 游到沉船附近
+   *   F4 首次带血跃出　F5 被鱼钩划伤　　　　F6 在冰山附近跃出
+   *   F7 下潜到 0.92　　+ 每次跃出海面（两句交替）
+   *
+   * 每个事件只唱一次（_cueDone）；只有跃出海面的两句可以反复出现，
+   * 因为它本来就是"每一次呼吸"的回声。带 2.4 秒冷却，防止贴着水面连跳刷屏。
+   */
+  _verseCues(dt) {
+    this._verseCd = Math.max(0, this._verseCd - dt);
+    if (this.mode !== 'play') return;
+
+    // F1 刚进入游戏时。13 秒是给开场任务卡留的：卡片收起来之后它还得在。
+    if (!this._cueDone.start) {
+      this._cueDone.start = 1;
+      this._say(SEA_STRATA[0], 13.0);
+    }
+    // F2 第一次下潜到 0.20
+    if (!this._cueDone.deep && this.depth >= 0.20) {
+      this._cueDone.deep = 1;
+      this._say(SEA_STRATA[1]);
+    }
+    // F3 游到沉船附近时
+    const wreck = this._wreckEnt;
+    if (!this._cueDone.wreck && wreck
+        && Math.abs(this.lat - wreck.lat) < 0.95
+        && Math.abs(this.depth - wreck.depth) < 0.24) {
+      this._cueDone.wreck = 1;
+      this._say(SEA_STRATA[2], 4.0);
+    }
+    // F7 下潜到 0.92
+    if (!this._cueDone.abyss && this.depth >= 0.92) {
+      this._cueDone.abyss = 1;
+      this._say(SEA_STRATA[6], 4.0);
+    }
+    // 宫殿珍珠：游到废墟宫殿旁那颗珍珠附近
+    const pearl = this._pearlEnt;
+    if (!this._cueDone.palace && pearl
+        && Math.abs(this.lat - pearl.lat) < 0.62
+        && this.depth > 0.84) {
+      this._cueDone.palace = 1;
+      this._say(PALACE_VERSE, 4.6);
+    }
+    // F5 被鱼钩划伤时（_kit 里打上标记，这里统一播）
+    if (this._hookCut) {
+      this._hookCut = false;
+      if (!this._cueDone.hook) {
+        this._cueDone.hook = 1;
+        this._say(SEA_STRATA[4], 4.0);
+      }
+    }
+    // 跃出海面：F4 / F6 优先，其余交给交替的两句
+    if (this._breached) {
+      this._breached = false;
+      const berg = this._bergEnt;
+      if (!this._cueDone.bleedSurface && this.hasBled) {
+        this._cueDone.bleedSurface = 1;
+        this._say(SEA_STRATA[3], 4.0);
+      } else if (!this._cueDone.bergSurface && berg
+          && Math.abs(this.lat - berg.lat) < 0.95) {
+        this._cueDone.bergSurface = 1;
+        this._say(SEA_STRATA[5], 4.0);
+      } else if (this._verseCd <= 0) {
+        this._verseCd = 2.4;
+        this._say(SURFACE_VERSES[this._surfaceFlip++ % SURFACE_VERSES.length], 3.0);
+      }
+    }
   }
 
   // ---------------------------------------------------------
@@ -665,6 +822,80 @@ export class SeaGame {
   update(dt) {
     this.t += dt;
     this.waveT = this.t;
+    // 歌词计时：所有模式共用（神圣结局的八句也走这一条）
+    this.verseT = Math.max(0, this.verseT - dt);
+
+    // ---- 六个音齐了：2.6 秒后它自己沉下去 ----
+    // 【用户 2026-12-07】"集齐所有音符后自动死亡触发神圣结局"。
+    // 这里 return 掉这一帧的其余逻辑：mode 已经变了，再往下跑就是拿
+    // 'sacred' 的身份走 'play' 的分支。
+    if (this.mode === 'play' && this._sacredIn > 0) {
+      this._sacredIn -= dt;
+      if (this._sacredIn <= 0) {
+        this._beginSacred();
+        this.sea.motif({ vol: 0.07 });
+        return;
+      }
+    }
+
+    // ---- 神圣结局：集齐六个音之后死 ----
+    // 【用户 2026-12-07】"同样进入死亡结局，但更加神圣"。
+    // 和普通沉底的区别不是文案，是**世界在它沉下去的过程中被洗干净**：
+    // 塑料、鱼钩、渔网、沉船一件件消失，海水从褐绿回到藏蓝，
+    // 八句血字按顺序浮出来。它比普通结局长，因为这一段是"还"不是"死"。
+    if (this.mode === 'sacred') {
+      this.sacredT += dt;
+      this.sinkT = this.sacredT;
+      const k = clamp((this.sacredT - 0.4) / 1.4, 0, 1);
+      // 缓慢沉底：比普通死亡慢一倍多，身体是"落"下去的，不是被拽下去的
+      this.depth += (0.985 - this.depth) * Math.min(0.9, dt * 0.42 * k);
+      this.aimDepth = this.depth;
+      this.vD = lerp(this.vD, 0.10, Math.min(1, dt * 1.6));
+      this.sinkDrop = Math.min(0.09, this.sinkDrop + dt * 0.012 * k);
+      // 翻转也慢：4.2 秒翻完一圈（普通死亡 1.4 秒）
+      this.deadRoll = clamp((this.sacredT - 0.6) / 4.2, 0, 1);
+      // 世界被洗干净：12 秒推到 1 —— 八句词唱完时海刚好清到底，
+      // 清洗和歌词是两条同步的线，不是"先洗完再唱"。
+      this.clearK = clamp((this.sacredT - 0.8) / 12.0, 0, 1);
+      this.visionK = Math.max(this.visionK, this.clearK * 0.96);
+      // 污染退干净（身上的脏、水色、病灶都从 soil 长出来）
+      this.soil = lerp(this.soil, 0, Math.min(1, dt * 0.9));
+      this._derivedMarks();
+      // 尾巴上的塑料袋一圈圈松开
+      this.plasticRings = Math.max(0, Math.round(this.plasticRings * (1 - this.clearK)));
+      // 鱼群回来：这片海最后是活的
+      if (this.sacredT > 1.4 && this.fish.length < 30) {
+        this.fish.push({
+          lat: this.lat + (this.rnd() - 0.5) * 1.1,
+          depth: clamp(this.depth + (this.rnd() - 0.5) * 0.30, 0.55, 1.02),
+          vlat: 0, vdepth: 0, ph: this.rnd() * TAU,
+          sp: 0.5 + this.rnd() * 0.7, size: 0.5 + this.rnd() * 0.7,
+        });
+      }
+      this._fish(dt);
+      for (const b of this.blood) {
+        b.x += b.vx * dt * 0.4;
+        b.y += b.vy * dt * 0.4;
+        b.life -= dt * 0.12;
+      }
+      this.blood = this.blood.filter((b) => b.life > 0);
+      // 八句血字：1.0 秒后开始，每 1.9 秒一句
+      const lead = 1.0;
+      const step = 1.9;
+      const idx = Math.floor((this.sacredT - lead) / step);
+      if (idx >= 0 && idx < SACRED_LINES.length && idx !== this._sacredIdx) {
+        this._sacredIdx = idx;
+        this._say({ name: '', line: SACRED_LINES[idx] }, step + 0.3, true);
+      }
+      if (this.sacredT > lead + SACRED_LINES.length * step + 0.6) {
+        this.mode = 'endB';
+        this.endT = 0;
+        this.verseT = 0;
+        this.dark = 0;
+        this._endFade();
+      }
+      return;
+    }
 
     // ---- 沉底：死法变了，收尾也变了 ----
     // 上一版死了是直接切到"幻象"，画面一跳 —— 玩家看到的是"游戏结束了"，
@@ -764,7 +995,9 @@ export class SeaGame {
         // 文字出现在**海底**：鲸不再往上游。
         // 上一版把 aimDepth 拉到 0.72，花园退到画面上半，字压在黑水里 ——
         // 那时候"珊瑚在海底蜿蜒"只是句歌词，画面上没有。
-        this.dark = Math.min(0.28, this.dark + dt * 0.10);
+        // 神圣结局不该压那么黑：海已经洗干净了，珊瑚要亮着。
+        // 普通结局 0.28，神圣 0.14 —— 这不是数值微调，是"死"和"还"的区别。
+        this.dark = Math.min(this.sacred ? 0.14 : 0.28, this.dark + dt * 0.10);
         this.depth = lerp(this.depth, 0.985, Math.min(1, dt * 1.6));
         this.aimDepth = this.depth;
         // 珊瑚亮着、水母还在游：花园不是布景，是它最后看见的地方
@@ -805,7 +1038,7 @@ export class SeaGame {
     // 说不清是哪一步变的 —— 这句话是给那次变化一个名字。
     if (this.stage !== this._soilStage) {
       if (this.stage > this._soilStage && this.stage > 0) {
-        this.hint = ['', '水比刚才浑了。', '海面更亮了。', '冰山在响。', '这里已经没有干净的水了。'][this.stage] || this.hint;
+        this.hint = ['', '水比刚才浑了。', '海水里全是垃圾。', '冰山在融化。', '这似废墟的海面。'][this.stage] || this.hint;
       }
       this._soilStage = this.stage;
     }
@@ -842,17 +1075,9 @@ export class SeaGame {
       if (this._motifIn <= 0) this.sea.motif({ vol: 0.055 });
     }
 
-    // 跨入新的一段：换一句提示。这一段有没有同类，必须说清楚 ——
-    // 玩家不该靠"游了半天什么都没遇到"自己猜。
-    const si = SEA_STRATA.indexOf(this.cur);
-    if (si !== this._strataIdx) {
-      this._strataIdx = si;
-      // 屏幕中间那行已经显示这一段的句子了，底部就别重复一遍 ——
-      // 底部永远只回答一个问题："我现在该做什么"。
-      this.hint = this.cur.mate ? '往下，找到它。' : '这一段没有回应。往下。';
-      this.strataFlash = 1;
-      if (!this.cur.mate) this.sea.hull();
-    }
+    // 歌词时刻：进游戏 / 下潜 / 沉船 / 带血跃出 / 鱼钩 / 冰山 / 宫殿珍珠。
+    // 旧版是"跨过某一段深度就换词"，现在是"发生了什么就唱什么"。
+    this._verseCues(dt);
 
     // 收手：**跃出水面**并停住。
     // 现在"跃"是一次真正的抛物线（按到底 → 冲出去 → 落回来），一次滞空只有
@@ -919,7 +1144,10 @@ export class SeaGame {
     // 两个系统从这一版起彻底分开。
     if (opt.scar !== false) this.scars = Math.min(9, this.scars + 1);
     this.dmgFlash = 1;
-    if (opt.blood !== false) this._bleed();
+    if (opt.blood !== false) {
+      this.hasBled = true;
+      this._bleed();
+    }
     this.sea.hull();
     if (this.hp <= 0) this._die('hp');
   }
@@ -1008,18 +1236,52 @@ export class SeaGame {
     this.wraps.push({ ring: 1, x: lat, y: depth, life: 1, r: 0.06 });
   }
 
+  /**
+   * 进入神圣结局。
+   *
+   * 【用户 2026-12-07】"集齐所有音符后自动死亡触发神圣结局" ——
+   * 所以这里不是"死法之一"，是**集齐的后果**。三条路收敛到这一个函数：
+   *   ① 第六个音接上，2.6 秒倒计时走完（主路，见 update）
+   *   ② 集齐之后又撞死（钩子、塑料、缺氧，见 _die）
+   *   ③ 集齐之后自己沉到极限（见 _end('B')）
+   * 三条路的画面完全一致：它翻过去、慢慢沉底、海被洗干净、八句血字。
+   */
+  _beginSacred() {
+    if (this.mode !== 'play') return;
+    this.sacred = true;
+    this.sacredT = 0;
+    this.sinkT = 0;
+    this.sinkDrop = 0;
+    this.deadRoll = 0;
+    this.clearK = 0;
+    this._sacredIdx = -1;
+    this._sacredIn = 0;
+    this.hint = '';
+    this.held = false;
+    this.singing = false;
+    this.mode = 'sacred';
+  }
+
   /** 死。不再区分 A/B 入口：两条命断掉都先沉下去，再开花园。 */
   _die(reason) {
     if (this.mode !== 'play') return;
     this.deadReason = reason;
+    this.hint = '';
+    this.held = false;
+    this.singing = false;
+    this._sacredIn = 0;
+    this.sea.call({ pan: 0, base: reason === 'hp' ? 62 : 70, dur: 4.6, vol: 0.12, reach: 0.15 });
+    // 集齐六个音之后，任何死法都是神圣结局：同样的"沉底"，
+    // 但海会在它沉下去的过程中被洗干净，八句血字依次浮出。
+    // 没集齐就是普通沉底，没有这些变化，也没有下一关。
+    if (this.codex.length >= this.mates.length) {
+      this._beginSacred();
+      return;
+    }
     this.mode = 'sinking';
     this.sinkT = 0;
     this.sinkDrop = 0;
     this.deadRoll = 0;
-    this.hint = '';
-    this.held = false;
-    this.singing = false;
-    this.sea.call({ pan: 0, base: reason === 'hp' ? 62 : 70, dur: 4.6, vol: 0.12, reach: 0.15 });
   }
 
   _move(dt) {
@@ -1106,6 +1368,11 @@ export class SeaGame {
         this.breach = 1;
         this._drops(20);
         this.sea.surface();
+      }
+      if (before >= 0 && this.depth < 0) {
+        // 破水：歌词时刻要用它（F4 / F6 / 跃出海面的两句交替）。
+        // 放在物理这一层打标记，不直接播 —— 播词统一在 _verseCues 里排队。
+        this._breached = true;
       }
       if (before < 0 && this.depth >= 0) {
         // 落回水里：阻力把速度吃掉一半，水花和一声闷响
@@ -1271,9 +1538,12 @@ export class SeaGame {
     m.resp = 0;
     this.voices = this.sea.addVoice ? this.sea.addVoice() : Math.min(7, this.voices + 1);
     this.codex.push({ name: SEA_STRATA[m.idx].name, depth: m.depth, voice: this.voices });
+    // 【用户 2026-12-07】六个音齐了，它就该走了 —— 不是"再去死一次"。
+    // 倒计时放在 update 里走，不在这里 setTimeout：暂停、后台、无头都跟着同一套时钟。
+    if (this.codex.length >= this.mates.length) this._sacredIn = 2.6;
     // 用户定版："靠近要自动回应" —— 所以这句话不是"你按对了"，
     // 是它自己开口。措辞必须换成它做主语，不然读起来像操作成功的提示。
-    this.hint = `它接上了你的音。第 ${this.voices} 个音。`;
+    this.hint = `它接上了你的第 ${this.voices} 个音。`;
     this.sea.call({
       pan: clamp((m.lat - this.lat) * 0.9, -1, 1),
       base: 96, dur: 3.2, vol: 0.16, reach: 1,
@@ -1317,7 +1587,9 @@ export class SeaGame {
       this.oxy = 1;
       this.exposure = 0;
       this.lost += 1;
-      this.hint = '你把它交出去了。它没有回来。';
+      // 【用户 2026-12-07】删掉"你把它交出去了。它没有回来。"——
+      // 交出去这件事不再用一句话解释，交给珍珠旁边那句歌词。
+      this.hint = '';
       this.sea.call({ pan: 0, base: 74, dur: 3.4, vol: 0.13, reach: 0.1 });
       this.sea.hull();
     }
@@ -1364,11 +1636,15 @@ export class SeaGame {
       const touchL = 0.62;
       if (!m.found && dd < touch && dl < touchL) {
         m.found = true;
+        m.foundT = 0;
         m.resp = 0;
-        this.hint = '它听见你了 · 停一下';
+        // G3：刚贴上去的那一下说"停下"，1.2 秒后交给 G4"正在回应"。
+        // 上一版这两句挤在同一个优先级上，G3 永远被 G4 顶掉 —— 等于没有。
+        this.hint = '停下回应同伴的歌声。';
         this.sea.call({ pan: clamp((m.lat - this.lat) * 0.9, -1, 1), base: 132, dur: 1.4, vol: 0.14, reach: 1 });
       }
       if (m.found) {
+        m.foundT += dt;
         // 停在它旁边就自己开始合唱，不需要按住 ——
         // 按住在这游戏里是“唱歌”，那是玩家想不想唱的事，不该是条件。
         // 停留判定再放宽 1.6 倍：找到了就一定能接着唱，
@@ -1408,6 +1684,18 @@ export class SeaGame {
     // 刚唱完的那一只不算"正在回应"：near 可能在循环里被 _answer 掉了。
     this._mateNear = (near && !near.answered) ? near : null;
     this.mate = this._mateNear || best;
+    // G1：同伴就在附近、但还没贴上时，底部说一句"找到它"。
+    // 只在刚进入这个距离时播一次；游远了再回来会重新播（不是刷屏）。
+    // 1.0 是"一屏之内"的量级：触摸框是 0.62 lat，G1 必须比它大，
+    // 否则"找到了"永远先发生，这句话一辈子播不出来。
+    if (best && !best.found && bestD < 1.00) {
+      if (this._lastNearCue !== best) {
+        this._lastNearCue = best;
+        this.hint = '同伴在附近，找到它。';
+      }
+    } else if (bestD > 1.25) {
+      this._lastNearCue = null;
+    }
   }
 
   _kit(dt) {
@@ -1439,6 +1727,9 @@ export class SeaGame {
           t.hurtT = (t.hurtT || 0) - dt;
           if (t.hurtT <= 0) {
             t.hurtT = 1.4;
+            // 只有"真的划破"那一下才算被鱼钩划伤 —— 挂住不掉血的帧不算。
+            // 歌词 F5 读这个标记（见 _verseCues）。
+            this._hookCut = true;
             this._hit(0.012);
           }
         }
@@ -1476,7 +1767,7 @@ export class SeaGame {
           // 核废水是全场最脏的东西：一次 0.10，是塑料袋的两倍。
           // 【用户 2026-11-24】只掉血、只变脏，不在皮上开口子（scar:false）。
           this._hit(DMG_OUTFALL, { soil: 0.10, scar: false });
-          this.hint = '水是热的。它在往里渗。';
+          this.hint = '这里的水好臭。';
         }
       } else if (t.type === 'slick') {
         if (py < t.bottom && Math.abs(px - t.lat) < t.wLat * 0.5) {
@@ -1486,7 +1777,7 @@ export class SeaGame {
           this.soil = clamp(this.soil + dt * 0.011, 0, 1);
           if ((t.hintT || 0) <= 0) {
             t.hintT = 9;
-            this.hint = '油粘在皮肤上，洗不掉。';
+            this.hint = '身上沾满了脏污。';
           }
           t.hintT = Math.max(0, (t.hintT || 0) - dt);
         }
@@ -1537,9 +1828,9 @@ export class SeaGame {
       this.mode = 'endA';
       this.sea.call({ pan: 0, base: 92, dur: 3.4, vol: 0.1, reach: 0.2 });
     } else {
-      // 先幻象，后结束。这不是"死亡动画"，是这首歌最后一个画面。
-      this.mode = 'vision';
-      this.visionT = 0;
+      // 下潜到极限：只有集齐六个音才走得到这里，所以它一定是神圣结局。
+      // （没集齐的死亡走 _die → sinking → vision → endB，没有这一段。）
+      this._beginSacred();
       this.sea.motif({ vol: 0.07 });
     }
   }
@@ -1558,6 +1849,97 @@ export class SeaGame {
   /** 屏幕宽度对应的世界横向宽度：用来把"铺满一屏"的东西换算成世界尺寸。 */
   get viewLat() {
     return 1 / SX;
+  }
+
+  /**
+   * 海底那颗珍珠（用户 2026-12-07）。
+   *
+   * 它必须是这一关**最漂亮的一件东西**：不是因为画得大，是因为它是唯一
+   * 没有被人碰过的东西 —— 光晕、虹彩、两层高光，全部烘进 256×256 的贴图，
+   * 主循环里只 drawImage 一次。主循环不新建渐变对象这条规矩在这里同样成立。
+   */
+  _pearlTex() {
+    if (this._pearl) return this._pearl;
+    const S = 256;
+    const c = S * 0.5;
+    const R = S * 0.26;                 // 珠体半径（贴图里占 0.26 幅）
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = S;
+    const g = cv.getContext('2d');
+    if (!g) return (this._pearl = cv);
+
+    // 1) 外层光晕：从珠缘往外散，最后完全透明
+    const halo = g.createRadialGradient(c, c, R * 0.82, c, c, S * 0.5);
+    halo.addColorStop(0, 'rgba(255,234,240,0.40)');
+    halo.addColorStop(0.34, 'rgba(238,214,255,0.16)');
+    halo.addColorStop(0.70, 'rgba(190,220,255,0.06)');
+    halo.addColorStop(1, 'rgba(190,220,255,0)');
+    g.fillStyle = halo;
+    g.fillRect(0, 0, S, S);
+
+    // 2) 珠体：光从左上打过来，右下压暗 —— 这一条决定它是"球"还是"圆"
+    const body = g.createRadialGradient(c - R * 0.34, c - R * 0.38, R * 0.05, c, c, R);
+    body.addColorStop(0, '#ffffff');
+    body.addColorStop(0.22, '#fff8f4');
+    body.addColorStop(0.46, '#f7dfe8');
+    body.addColorStop(0.68, '#dfbccf');
+    body.addColorStop(0.86, '#b291ac');
+    body.addColorStop(0.97, '#8e7394');
+    body.addColorStop(1, '#7d6585');
+    g.fillStyle = body;
+    g.beginPath();
+    g.arc(c, c, R, 0, TAU);
+    g.fill();
+
+    // 3) 右下内阴影：让边缘沉下去（clip 在珠体内，不会糊到光晕上）
+    const shade = g.createRadialGradient(c + R * 0.28, c + R * 0.32, R * 0.12, c, c, R);
+    shade.addColorStop(0, 'rgba(70,44,82,0)');
+    shade.addColorStop(0.58, 'rgba(70,44,82,0)');
+    shade.addColorStop(1, 'rgba(52,30,64,0.44)');
+    g.save();
+    g.beginPath();
+    g.arc(c, c, R, 0, TAU);
+    g.clip();
+    g.fillStyle = shade;
+    g.fillRect(0, 0, S, S);
+    g.restore();
+
+    // 4) 虹彩：斜向一层粉/金/青，只叠在珠面上（不是整颗换色）
+    const iri = g.createLinearGradient(c - R, c - R, c + R, c + R);
+    iri.addColorStop(0, 'rgba(255,214,236,0)');
+    iri.addColorStop(0.26, 'rgba(255,236,206,0.30)');
+    iri.addColorStop(0.48, 'rgba(206,238,255,0.26)');
+    iri.addColorStop(0.70, 'rgba(236,212,255,0.26)');
+    iri.addColorStop(1, 'rgba(255,255,255,0)');
+    g.save();
+    g.beginPath();
+    g.arc(c, c, R * 0.985, 0, TAU);
+    g.clip();
+    g.globalCompositeOperation = 'lighter';
+    g.globalAlpha = 0.72;
+    g.fillStyle = iri;
+    g.fillRect(0, 0, S, S);
+    g.restore();
+
+    // 5) 高光：一点硬、一点软。只有这两笔能让它从"粉色圆"变成"珠子"
+    g.fillStyle = 'rgba(255,255,255,0.96)';
+    g.beginPath();
+    g.ellipse(c - R * 0.38, c - R * 0.44, R * 0.20, R * 0.115, -0.62, 0, TAU);
+    g.fill();
+    g.fillStyle = 'rgba(255,255,255,0.30)';
+    g.beginPath();
+    g.ellipse(c - R * 0.20, c - R * 0.28, R * 0.36, R * 0.22, -0.55, 0, TAU);
+    g.fill();
+
+    // 6) 底部反光：一条很细的冷弧 —— 珍珠的"润"全在这道边上
+    g.strokeStyle = 'rgba(212,240,255,0.46)';
+    g.lineWidth = R * 0.055;
+    g.beginPath();
+    g.arc(c, c, R * 0.84, Math.PI * 0.30, Math.PI * 0.72);
+    g.stroke();
+
+    this._pearl = cv;
+    return cv;
   }
 
   /**
@@ -2819,6 +3201,57 @@ export class SeaGame {
       ctx.restore();
     }
 
+    // ---- 沉睡宫殿旁的那颗珍珠（用户 2026-12-07）----
+    // 画在**最后**：它是这一关唯一"没有被弄脏"的东西，不该被航迹、鱼叉
+    // 或书页压在下面。位置在宫殿右侧柱脚边（lat 2.34），下到 0.84 以下才看得见。
+    for (const t of this.kit) {
+      if (t.type !== 'pearl') continue;
+      const px = this.screenX(t.lat);
+      if (px < -w * 0.6 || px > w * 1.6) continue;
+      const pr = w * 0.042;                 // 珠体半径（屏宽比例）
+      const py = bedY - pr * 0.55;
+      const pulse = 0.82 + Math.sin(this.waveT * 0.9 + t.ph) * 0.18;
+      const tex = this._pearlTex();
+      const size = pr / 0.26;               // 贴图里珠体半径占 0.26 幅
+
+      // 沙上的影子：没有它，珠子会像贴在屏幕上的贴纸
+      ctx.save();
+      ctx.globalAlpha = 0.46 * a0;
+      ctx.fillStyle = 'rgba(2,8,12,0.9)';
+      ctx.beginPath();
+      ctx.ellipse(px, bedY - h * 0.003, pr * 1.35, pr * 0.26, 0, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+
+      // 珠体（光晕烘在同一张贴图里，一次 drawImage 就够）
+      ctx.save();
+      ctx.globalAlpha = a0 * (0.90 + pulse * 0.10);
+      ctx.drawImage(tex, px - size * 0.5, py - size * 0.5, size, size);
+      ctx.restore();
+
+      // 绕着它转的星点：五颗，很慢。珠子是静的，光要是活的。
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      for (let i = 0; i < 5; i++) {
+        const a = this.waveT * 0.42 + i * (TAU / 5) + t.ph;
+        const rx = pr * (1.22 + Math.sin(a * 0.7 + i) * 0.14);
+        const ry = pr * 0.40;
+        const sx2 = px + Math.cos(a) * rx;
+        const sy2 = py + Math.sin(a) * ry;
+        const tw = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(a * 2.1 + i * 1.7), 2);
+        ctx.globalAlpha = tw * 0.62 * a0;
+        ctx.fillStyle = 'rgba(255,246,236,1)';
+        ctx.beginPath();
+        ctx.arc(sx2, sy2, Math.max(0.5, pr * 0.045), 0, TAU);
+        ctx.fill();
+        // 一点点星芒：长度只有珠径的 0.11，别做成四角星
+        ctx.globalAlpha = tw * 0.20 * a0;
+        ctx.fillRect(sx2 - pr * 0.11, sy2 - 0.5, pr * 0.22, 1);
+        ctx.fillRect(sx2 - 0.5, sy2 - pr * 0.11, 1, pr * 0.22);
+      }
+      ctx.restore();
+    }
+
     ctx.globalAlpha = 1;
   }
 
@@ -2828,6 +3261,8 @@ export class SeaGame {
     const h = R.h;
     const cam = this.depth;
     const sy = (d) => R.screenYof(d, cam);
+    // 神圣结局：人留下的东西一件件消失。0 = 原样，1 = 全没了。
+    const fadeK = 1 - clamp(this.clearK, 0, 1);
 
     // ---- 发光水母：深渊里唯一会动、还会让开你的光 ----
     // 这一段的绘制块在上一轮改珊瑚时被整段覆盖掉了，只剩实体在跑 ——
@@ -2952,13 +3387,15 @@ export class SeaGame {
       const ph = h * 0.82;
       // 水越深，羽流越淡（这是雾化，不是随手调的透明度）
       const fog = clamp(1 - this.depth * 0.45, 0.42, 1);
+      // 神圣结局：排污的羽流跟着污染一起退掉（管口本身留着 —— 那是"人来过"的证据）
+      const outFade = 1 - clamp(this.clearK, 0, 1);
 
       // 1) 浑浊云：以管口为中心铺到半屏。它画在羽流**之前** ——
       //    羽流的亮绿要压在这层脏水上面，才有"从里面涌出来"的感觉。
       const murkCv = this._murkTex();
       if (murkCv) {
         ctx.save();
-        ctx.globalAlpha = (0.72 + this.murk * 0.20) * fog;
+        ctx.globalAlpha = (0.72 + this.murk * 0.20) * fog * outFade;
         ctx.drawImage(murkCv, ox - w * 0.85, oy - h * 0.12, w * 1.70, h * 1.18);
         ctx.restore();
       }
@@ -2970,8 +3407,8 @@ export class SeaGame {
         ctx.save();
         const layers = [
           // 核心层不旋转：它必须是"一根柱"，一转就散
-          { a: (0.82 + this.murk * 0.18) * fog, sx: 0.52, rot: 0.0, dx: -0.01 },
-          { a: (0.34 + this.murk * 0.14) * fog, sx: 1.04, rot: 0.16, dx: -0.10 },
+          { a: (0.82 + this.murk * 0.18) * fog * outFade, sx: 0.52, rot: 0.0, dx: -0.01 },
+          { a: (0.34 + this.murk * 0.14) * fog * outFade, sx: 1.04, rot: 0.16, dx: -0.10 },
         ];
         for (const L of layers) {
           ctx.globalAlpha = L.a;
@@ -2986,12 +3423,12 @@ export class SeaGame {
 
       // 3) 水面上的管口：水面被染出一块荧光绿，外面一圈浑
       ctx.save();
-      ctx.globalAlpha = 0.62;
+      ctx.globalAlpha = 0.62 * outFade;
       ctx.fillStyle = 'rgba(92,116,44,1)';
       ctx.beginPath();
       ctx.ellipse(ox + w * 0.01, oy + 2, w * 0.14, h * 0.016, 0, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = 0.55;
+      ctx.globalAlpha = 0.55 * outFade;
       ctx.fillStyle = 'rgba(198,226,88,1)';
       ctx.beginPath();
       ctx.ellipse(ox + w * 0.005, oy + 2, w * 0.055, h * 0.007, 0, 0, TAU);
@@ -3772,6 +4209,7 @@ export class SeaGame {
     // 越往上越淡（水越深的地方才有光）。三样都补上，它才像块布挂在水里。
     for (const t of this.kit) {
       if (t.type !== 'net') continue;
+      if (fadeK <= 0.01) continue;
       const open = 0.5 + Math.sin(this.waveT * 0.42 + t.ph) * 0.5;
       const half = t.w * 0.5 * (0.86 + open * 0.14);
       const x0 = this.screenX(t.lat - half);
@@ -3789,6 +4227,9 @@ export class SeaGame {
       const cx = (x0 + x1) * 0.5;
 
       ctx.save();
+      // 神圣结局里整张网一起淡出：globalAlpha 会乘进下面所有 rgba，
+      // 所以只要在这里设一次，网目、浮子、鱼、血全跟着走。
+      ctx.globalAlpha = fadeK;
       // 网的形状：上宽下收、底下兜一条弧。clip 之后所有线条都不会铺出网外。
       ctx.beginPath();
       ctx.moveTo(x0, yTop);
@@ -3882,7 +4323,7 @@ export class SeaGame {
             const bx = x0 + ww * (0.04 + nr() * 0.92);
             const by = yTop + netH * (0.30 + nr() * 0.66);
             const br = ww * (0.09 + nr() * 0.16);
-            ctx.globalAlpha = 0.16 + nr() * 0.16;
+            ctx.globalAlpha = (0.16 + nr() * 0.16) * fadeK;
             ctx.drawImage(bt, bx - br, by - br * 0.8, br * 2, br * 1.6);
           }
           ctx.restore();
@@ -3963,10 +4404,13 @@ export class SeaGame {
     // 所以只画 1.5 屏内的一小段，并且越往上越淡 —— 剩下的是黑，不是线。
     for (const t of this.kit) {
       if (t.type !== 'hook') continue;
+      if (fadeK <= 0.01) continue;
       const x = this.screenX(t.lat + Math.sin(this.waveT * t.sp + t.ph) * 0.055);
       const y = sy(t.depth);
       if (y < -40 || y > h + 60) continue;
       const seg = Math.min(132, h * 0.16);
+      ctx.save();
+      ctx.globalAlpha = fadeK;
       for (let i = 0; i < 3; i++) {
         const y1 = y - 12 - (seg * i) / 3;
         const y2 = y - 12 - (seg * (i + 1)) / 3;
@@ -3990,6 +4434,7 @@ export class SeaGame {
       ctx.lineTo(x, y - 4);
       ctx.arc(x - 5, y - 4, 5, 0, Math.PI, false);
       ctx.stroke();
+      ctx.restore();
     }
 
     // ---- 垃圾：乳白色蜉蝣。它不会腐朽，也不会走开 ----
@@ -3997,6 +4442,7 @@ export class SeaGame {
     // 例外是"被缠上的那一件"—— 它不在海里了，它在鲸身上（见 _kit 的 plastic 分支）。
     for (const t of this.kit) {
       if (t.type !== 'plastic' || t.dead) continue;
+      if (fadeK <= 0.01) continue;
       const x = this.screenX(t.lat + Math.sin(this.waveT * 0.5 + t.ph) * 0.02);
       const y = sy(t.depth);
       const pr = t.r * w * SX * 1.75;
@@ -4009,7 +4455,7 @@ export class SeaGame {
       ctx.translate(x, y);
       ctx.rotate(Math.sin(this.waveT * 0.4 + t.ph) * 0.35 + t.ph);
       // 瓶子罐子会慢慢翻身：它们不甘心一直朝着一个方向
-      ctx.globalAlpha = 0.58 * fog;
+      ctx.globalAlpha = 0.58 * fog * fadeK;
       ctx.drawImage(this._litterTex(t.kind), -hw, -hh, hw * 2, hh * 2);
       ctx.restore();
     }
@@ -4500,31 +4946,42 @@ export class SeaGame {
   hud() {
     const S = this.cur;
     // 气不够的时候，叙事文案必须让位给"现在该干什么"。
+    // 【用户 2026-12-07】删掉三句（你被看见了 / 按住别松 / 想回去）：
+    // 底部的优先级现在只剩"正在回应 > 快没血 > 快没气 > 附近没歌声"。
     let hint = this.hint;
-    if (this.mode === 'play') {
+    // 六个音齐了的那 2.6 秒不抢话：这一局最后一句是"它接上了你的第 6 个音"，
+    // 不能被"附近没有歌声"顶掉（那时确实一只都不剩了）。
+    if (this.mode === 'play' && this._sacredIn <= 0) {
       const m = this.mate;
-      if (this.bump > 0.45) hint = '你被看见了。';
-      else if (this.surfaceT > 0.5) hint = '按住别松 —— 再跃一次就回去了。';
-      // 回去的动作变了：不再是"停在水面不动"，而是**沉下去再冲上来**。
-      // 提示必须跟着改，否则玩家会照着旧提示在水面泡到没气。
-      else if (this.codex.length >= 5 && this.depth < SURFACE_D - 0.02) hint = '想回去：沉下去，再冲上来。';
-      else if (m && m.found && !m.answered) hint = '别动 · 让它靠近';
-      else if (this.hp < 0.34) hint = '血止不住。离那些东西远点。';
+      if (m && m.found && !m.answered) {
+        hint = (m.foundT || 0) < 1.2 ? '停下回应同伴的歌声。' : '正在回应歌声。';
+      } else if (this.hp < 0.34) hint = '血止不住。离那些东西远点。';
       else if (this.oxy < 0.30) hint = '气不够了。浮上去。';
       // 不能写 !m —— mate 是"最近的那一只"，没更新前是 null，
-      // 会对着有同类的层也喊"没有回应"。要判的是"附近到底有没有还没回应的"。
+      // 会对着有同类的层也喊"附近没有歌声"。要判的是"附近到底有没有还没回应的"。
       else if (!this.mates.some((x) => !x.answered && Math.abs(x.depth - this.depth) < 0.30)) {
-        hint = '这一段没有回应。往下。';
+        hint = '附近没有歌声，去别的地方看看。';
       }
     }
+    const V = this.verse;
     return {
       mode: this.mode,
       // 深度就是进度条：没有"第几波"，只有"你现在多深"
       depth: this.depth,
       depthMax: MAX_DEPTH,
-      strata: S.name,
+      // 顶部段名 = 最近唱过的那一句的名字（不再是"当前深度段"）
+      strata: V ? V.name : S.name,
       strataIdx: SEA_STRATA.indexOf(S) + 1,
       strataAll: SEA_STRATA.length,
+      // ---- 歌词时刻（事件驱动）----
+      lyricName: V ? V.name : '',
+      lyricLine: V ? V.line : '',
+      lyricSeq: this.verseSeq,
+      lyricOn: !!V && this.verseT > 0 && (this.mode === 'play' || this.mode === 'sacred'),
+      lyricBlood: this.verseBlood,
+      // ---- 神圣结局 ----
+      sacred: this.sacred,
+      clear: this.clearK,
       oxygen: clamp(this.oxy, 0, 1),
       oxySec: Math.ceil(clamp(this.oxy, 0, 1) * OXY_SEC),
       exposure: this.exposure,
@@ -4540,6 +4997,7 @@ export class SeaGame {
       // 也不该让 HUD 显示"和它一起唱"。上一版用 this.mate（最近的一只，
       // 可能在两屏外）判断，结果玩家站在空水里也能看见 6 秒进度条。
       mateFound: !!(this._mateNear && this._mateNear.found && !this._mateNear.answered),
+      mateFoundT: this._mateNear ? (this._mateNear.foundT || 0) : 0,
       // 地图有三屏宽：同伴可能在左边一整屏之外。HUD 只说"往下找"，
       // 玩家会垂直下潜一辈子也碰不到它 —— 方向必须说出来。
       mateSide: this.mate && !this.mate.answered
@@ -4566,7 +5024,7 @@ export class SeaGame {
       // 污染量本身（0~1）。murk 是给渲染层的水色，这个是"它身上脏到什么程度"。
       soil: this.soil,
       vision: this.visionK,
-      visionMode: this.mode === 'vision' || this.mode === 'sinking',
+      visionMode: this.mode === 'vision' || this.mode === 'sinking' || this.mode === 'sacred',
       blood: this.blood.length,
       // ---- 伤 ----
       hp: clamp(this.hp / HP_MAX, 0, 1),
@@ -4576,7 +5034,7 @@ export class SeaGame {
       hooked: this.hooked,
       damage: this.dmgFlash,
       deadReason: this.deadReason,
-      sinking: this.mode === 'sinking',
+      sinking: this.mode === 'sinking' || this.mode === 'sacred',
       roll: this.deadRoll,
     };
   }

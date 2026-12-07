@@ -766,6 +766,9 @@ export class SeaRenderer {
     // 幻象（0~1）：结局的花园。水变清变亮、光柱回来、一切回到第一层的样子，
     // 然后熄灭。它是「我看见 最美丽的花园」的全部画面。
     const vision = clamp(st.vision ?? 0, 0, 1);
+    // 神圣结局（0~1）：人留下的东西被一件件抹掉。
+    // 网/钩/塑料在玩法层里淡出，沉船在远景层里淡出 —— 这一条只管沉船。
+    const clearK = clamp(st.clear ?? 0, 0, 1);
 
     // 统一的世界深度投影：屏幕 y = 画面中心 + (世界深度 - 相机深度) × K。
     // 相机在水下，世界深度 0 = 水面。K 取 2.0h，一幅屏幕正好装 0.5 个深度单位，
@@ -962,7 +965,7 @@ export class SeaRenderer {
         const boost = st.shipBoost || 0;
         // 0.80 起：0.62 的时候它在 0.48 深度几乎和背景同色，
         // 玩家从旁边游过去也认不出那是"那艘沉没的舰"。
-        ctx.globalAlpha = clamp(0.80 - dist * 0.34 - depth * 0.10 + boost * 0.24, 0.10, 0.95);
+        ctx.globalAlpha = clamp(0.80 - dist * 0.34 - depth * 0.10 + boost * 0.24, 0.10, 0.95) * (1 - clearK);
         // 沉船钉在世界 lat=0.05：它是中区的地标，镜头划过时要从左边经过。
         ctx.drawImage(this._ship, w * 0.5 - sw * 0.5 + (0.05 - camLat) * 0.42 * w, sy + bob, sw, sh);
         ctx.globalAlpha = 1;

@@ -1935,3 +1935,14 @@ window.__HBT = {
   startLevel,
   LEVEL_ART,
 };
+
+// 第五关上篇《跃》的神圣结局里点「下一关」会带 ?next=sea 回到这里。
+// 下篇《止战之殇》还没做，所以不假装能进：直接打开选关面板，
+// 把「第 5 关 · 下 · 敬请期待~」说清楚 —— 这个按钮至少要把人带到正确的地方。
+if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('next') === 'sea') {
+  setTimeout(() => {
+    openLevels();
+    setText(el.levelHint, 'lvH', '第 5 关 · 下 · 敬请期待~');
+    showHint('特典关卡 · 敬请期待~', '#f6e2a8');
+  }, 120);
+}

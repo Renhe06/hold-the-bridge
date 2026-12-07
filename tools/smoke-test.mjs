@@ -2664,6 +2664,45 @@ try {
     ok(/startLevel\(levelIndexOf\(/.test(main) && !/^\s*game\.beginLevel\(levelIndexOf/gm.test(main.replace(/startLevel\(levelIndexOf\(.*\);/g, '')),
       '选关 / 下一关两个入口都改走 startLevel（没有再直接 beginLevel）');
 
+    // 【用户 2026-12-07】第五关的文案 + 神圣结局。这些字是玩家直接读到的，
+    // 改版时最容易被顺手覆盖：钉住"新句子在、旧句子不在、两条结局分支都在"。
+    {
+      const seaGameSrc = fs.readFileSync(path.join(ROOT, 'js', 'sea-game.js'), 'utf8');
+      ok(/上篇<\/div>/.test(seaSrc) && /找到同伴 · 收集音符/.test(seaSrc)
+         && /在海洋里请注意氧气/.test(seaSrc),
+        '跃：封面改成「上篇 / 找到同伴 · 收集音符 / 在海洋里请注意氧气」');
+      ok(/寻找 <em>6<\/em> 个同伴，它们在海里面/.test(seaSrc)
+         && /回应它的声音。/.test(seaSrc),
+        '跃：开场任务卡第 1/2 条换成新文案');
+      ok(/月光无声弹奏/.test(seaGameSrc) && /那无尽的夜/.test(seaGameSrc)
+         && /那沉睡的宫殿/.test(seaGameSrc) && /若交出海底项链/.test(seaGameSrc),
+        '跃：新增跃出海面两句 + 宫殿珍珠歌词');
+      ok(/SACRED_LINES/.test(seaGameSrc) && /唱给沉没的舰/.test(seaGameSrc)
+         && /我听见　你无声的永别/.test(seaGameSrc),
+        '跃：神圣结局八句在（含最后一句「我听见 你无声的永别」）');
+      ok(/id="veilBtns"/.test(seaSrc) && /index\.html\?next=sea/.test(seaSrc)
+         && /H\.sacred/.test(seaSrc),
+        '跃：只有神圣结局才显示「下一关 / 返回首页」');
+      // 【用户 2026-12-07】集齐六个音 = 自动死亡，不再要求玩家去撞死或下潜到极限。
+      ok(/this\._sacredIn = 2\.6/.test(seaGameSrc)
+         && /this\._sacredIn -= dt/.test(seaGameSrc)
+         && /_beginSacred\(\)/.test(seaGameSrc),
+        '跃：第六个音接上后 2.6 秒自动进入神圣结局（三条死法收敛到 _beginSacred）');
+      // 结局页只留玩家认过的句子：自撰的"海终于干净了…"必须消失。
+      ok(!/海终于干净了/.test(seaSrc)
+         && /鱼儿又跃出海面，珊瑚在海底蜿蜒。/.test(seaSrc)
+         && /还是说　有人类就无解/.test(seaSrc),
+        '跃：结局页没有自撰文案，恢复「鱼儿又跃出海面…／还是说　有人类就无解」');
+      // 血字：不许有黑色底板，必须有字内流痕 + 血珠下淌。
+      ok(!/#lyric\.blood\s*\{[^}]*background:\s*linear-gradient/.test(seaSrc)
+         && /@keyframes bloodDrip/.test(seaSrc)
+         && /-webkit-background-clip: text/.test(seaSrc),
+        '跃：血字去掉黑色底板，改成字内流痕 + 血珠往下淌');
+      // 只查"字符串字面量"，不查注释：注释里会写"删掉了哪一句"，那是档案。
+      ok(!/'海面更亮了。'|'冰山在响。'|'这里已经没有干净的水了。'|'你把它交出去了。它没有回来。'|'按住别松 —— 再跃一次就回去了。'|'想回去：沉下去，再冲上来。'/.test(seaGameSrc),
+        '跃：上一版被删掉的提示语没有再回来');
+    }
+
     // (i) 第四关 HUD 换皮（用户 m06012「UI 等视觉效果必须全面提升」）
     //   换皮全靠一个 body.skin-fantasy 类 + 若干 CSS 覆盖 + 画布里两处皮肤分支。
     //   这四条钉住"入口还在、分支还在"，以后整理 HUD 时不会悄悄退回冷蓝壳子。

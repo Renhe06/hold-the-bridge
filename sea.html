@@ -179,7 +179,10 @@ window.addEventListener('error', (e) => {
     letter-spacing: 0.06em; cursor: pointer;
   }
   #boot b { font-weight: 400; font-size: 44px; letter-spacing: 0.3em; text-indent: .3em; }
-  #boot .sub { color: #6f93a6; font-size: 12.5px; letter-spacing: 0.14em; }
+  /* text-indent 抵消字距在行尾多出来的那一格：只写 text-align:center 时，
+     整行会向左偏半格（用户 2026-12-07 要求"上篇"左右居中）。 */
+  #boot .sub { color: #6f93a6; font-size: 12.5px; letter-spacing: 0.14em;
+    text-align: center; text-indent: 0.14em; }
   #boot .rule { width: 34px; height: 1px; background: rgba(140,190,210,.3); margin: 3px 0; }
   /* 加载态：贴图不齐就不许进门（用户 2026-11-25）。
      这一块要有"真的在加载"的信息量 —— 进度条 + 百分比 + 一行说明，
@@ -257,6 +260,132 @@ window.addEventListener('error', (e) => {
   #veil .d { font-size: 12.5px; line-height: 1.9; color: #7ea6b8; letter-spacing: .08em; white-space: pre-line; }
   #veil .k { font-size: 10px; letter-spacing: .26em; color: #5d8496; margin-top: 18px; }
 
+  /* ---- 结局按钮：只有神圣结局才有「下一关」（用户 2026-12-07）----
+     #veil 本身 pointer-events:none（它是一层字，不该挡操作），
+     所以按钮这一块必须单独把事件打开。 */
+  #veil .btns {
+    display: none; gap: 12px; margin-top: 22px; pointer-events: auto;
+  }
+  #veil .btns.on { display: flex; }
+  #veil .vbtn {
+    display: inline-block; padding: 11px 24px; border-radius: 24px;
+    border: 1px solid rgba(232, 192, 122, .46);
+    color: #e8c07a; text-decoration: none;
+    font: 400 12.5px/1 -apple-system, "PingFang SC", sans-serif;
+    letter-spacing: .22em; text-indent: .22em;
+    background: rgba(24, 14, 10, .52);
+    box-shadow: 0 0 18px rgba(232, 192, 122, .12);
+  }
+  #veil .vbtn.ghost {
+    border-color: rgba(150, 190, 210, .28); color: #8fb6c8;
+    background: rgba(4, 14, 20, .52); box-shadow: none;
+  }
+
+  /* ---- 血字歌词：神圣结局的八句 ----
+     【用户 2026-12-07】不要黑色底板，要"字真的在流血，血在往下流"。
+     三层叠出来：
+       ① 字面本身是暗红渐变（上深、下更黑，像被重力往下拽）；
+       ② 字里有一条湿痕循环下落（background-clip:text，只在笔画里看得见）；
+       ③ 字下挂两批血珠，错开半个周期往下淌、拉长、淡出。
+     没有底板，字就得自己压得住亮起来的海 —— 靠父层一层很淡的暗红投影。 */
+  #lyric.blood {
+    padding: 22px 26px 96px;
+    background: none;
+    /* 注意：这里不能加 filter。父层一旦有 filter，滤镜区域就是它的 border box，
+       挂在字下面 96px 的血痕会被整块裁掉（2026-12-07 实拍踩过）。
+       暗边交给 .t 的 text-shadow。 */
+  }
+  #lyric.blood .t {
+    position: relative;
+    color: #a5140e;              /* 不支持 background-clip 时的兜底 */
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: .28em; text-indent: .28em;
+    line-height: 1.9;
+    /* 字脚往下压一层暗红：血不是浮在字面上，是从笔画底下积出来的。
+       最远那两层是"洇开"的痕迹 —— 只压 10px，再多就成了投影。 */
+    text-shadow:
+      0 1px 0 rgba(96, 6, 4, .88),
+      0 2px 1px rgba(88, 5, 3, .62),
+      0 5px 3px rgba(74, 4, 2, .42),
+      0 10px 6px rgba(60, 3, 2, .24);
+    animation: bloodIn .9s ease both;
+  }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    #lyric.blood .t {
+      background-image:
+        /* ① 湿痕：一条窄亮带，从字顶扫到字底 */
+        linear-gradient(180deg, rgba(255, 128, 100, 0) 0%, rgba(255, 128, 100, .72) 3.4%, rgba(255, 128, 100, 0) 8%),
+        /* ② 顶部湿光：新鲜的血是亮的，干了才发黑 */
+        linear-gradient(180deg, rgba(255, 156, 128, .55) 0%, rgba(255, 156, 128, 0) 16%),
+        /* ③ 血本身：上深下更黑 */
+        linear-gradient(180deg, #7c0a07 0%, #b81a12 34%, #d93a26 52%, #8d100b 78%, #420503 100%);
+      background-size: 100% 100%, 100% 100%, 100% 100%;
+      background-repeat: no-repeat;
+      background-position: 0 -100%, 0 0, 0 0;
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      animation: bloodFlow 4.2s linear infinite, bloodIn .9s ease both;
+    }
+  }
+  @keyframes bloodFlow {
+    from { background-position: 0 -100%, 0 0, 0 0; }
+    to   { background-position: 0 100%, 0 0, 0 0; }
+  }
+  /* 血珠：两批，各自错开 2.2 秒 —— 任何一帧都至少有三四滴挂在字下面，
+     看起来是"一直在滴"，不是"齐刷刷滴一下"。
+     横向只占中间 24%：短句（6 字）也不会让血滴落在空处。 */
+  #lyric.blood .t::before,
+  #lyric.blood .t::after {
+    content: '';
+    position: absolute;
+    left: 40%; right: 40%;
+    top: 51%;
+    height: 96px;
+    filter: blur(.35px);
+    pointer-events: none;
+    background-repeat: no-repeat;
+    /* 以顶边为锚点纵向拉长：血是**从笔画里淌出来**的，
+       不是一颗一颗掉下来的 —— 位移会让它和字之间出现一道空隙。 */
+    transform-origin: 50% 0;
+    animation: bloodDrip 5.2s ease-in-out infinite;
+  }
+  /* 每条血痕是一颗被拉长的"水滴"：横向软边、纵向从上往下淡出。
+     四条的粗细/长度/起点都不同，同一帧里才像真的在流。
+     尺寸按 1x 屏幕定：3px 宽的血痕在手机上只剩一个像素，必须给到 6~8px。 */
+  #lyric.blood .t::before {
+    background-image:
+      linear-gradient(180deg, rgba(210, 36, 24, .98) 0%, rgba(154, 15, 10, .86) 46%, rgba(112, 9, 6, .42) 78%, rgba(92, 6, 4, 0) 100%),
+      linear-gradient(180deg, rgba(188, 24, 15, .96) 0%, rgba(138, 12, 8, .82) 48%, rgba(102, 8, 5, .40) 80%, rgba(86, 5, 3, 0) 100%),
+      linear-gradient(180deg, rgba(216, 44, 30, .96) 0%, rgba(160, 16, 10, .84) 44%, rgba(116, 10, 6, .40) 76%, rgba(94, 6, 4, 0) 100%),
+      linear-gradient(180deg, rgba(176, 20, 12, .94) 0%, rgba(128, 11, 7, .80) 50%, rgba(96, 7, 5, .38) 82%, rgba(82, 5, 3, 0) 100%);
+    background-size: 3px 62px, 4px 44px, 2.5px 34px, 3.5px 52px;
+    background-position: 4% 0, 32% 7px, 68% 15px, 96% 3px;
+  }
+  #lyric.blood .t::after {
+    background-image:
+      radial-gradient(ellipse 3.2px 24px at 50% 0%, rgba(198, 28, 18, .96) 0%, rgba(146, 13, 9, .88) 44%, rgba(108, 8, 6, .48) 76%, rgba(90, 6, 4, 0) 100%),
+      radial-gradient(ellipse 4.7px 33px at 50% 0%, rgba(214, 40, 28, .96) 0%, rgba(158, 16, 10, .88) 42%, rgba(114, 9, 6, .48) 74%, rgba(94, 6, 4, 0) 100%),
+      radial-gradient(ellipse 3.5px 19px at 50% 0%, rgba(172, 19, 11, .94) 0%, rgba(124, 10, 7, .84) 46%, rgba(94, 7, 5, .44) 78%, rgba(80, 5, 3, 0) 100%);
+    background-size: 6.5px 48px, 9.5px 66px, 7px 38px;
+    background-position: 14% 16px, 52% 2px, 84% 10px;
+    animation-delay: 2.2s;
+  }
+  /* 关键：任何一帧都要看得见。上一版从 scaleY(.14)/opacity 0 长起来，
+     浏览器不跑动画时（无头、后台标签、省电模式）整层直接消失。 */
+  @keyframes bloodDrip {
+    0%   { transform: scaleY(.82) translateY(0); opacity: .90; }
+    55%  { transform: scaleY(1.20) translateY(2px); opacity: 1; }
+    100% { transform: scaleY(.82) translateY(0); opacity: .90; }
+  }
+  #lyric.blood .d { color: rgba(168, 44, 34, .82); }
+  @keyframes bloodIn {
+    0% { opacity: 0; filter: blur(2.4px); transform: translateY(4px) scale(.985); }
+    100% { opacity: 1; filter: blur(0); transform: translateY(0) scale(1); }
+  }
+
   /* ---- 每波的歌词：开场两秒，然后交给玩家 ---- */
   #lyric {
     position: fixed; left: 0; right: 0; top: 30%; z-index: 6; text-align: center;
@@ -313,8 +442,8 @@ window.addEventListener('error', (e) => {
 </div>
 <div id="guide">
   <div class="t">你要做什么</div>
-  <div class="r"><b>1</b><span>游过去找 <em>6</em> 只同类，它们一直在海里</span></div>
-  <div class="r"><b>2</b><span>靠近后停 <em>6 秒</em>，它会自己接上你的歌</span></div>
+  <div class="r"><b>1</b><span>寻找 <em>6</em> 个同伴，它们在海里面</span></div>
+  <div class="r"><b>2</b><span>靠近后停 <em>6 秒</em>，回应它的声音。</span></div>
   <div class="r"><b>3</b><span>氧气只有 30 秒 · <em>上浮到水面</em>才能换气</span></div>
   <div class="r"><b>4</b><span>海很宽 · <em>左右拖动</em>能游到很远的地方</span></div>
   <div class="k">往下滑 · 下潜　　往上滑 · 出水　　左右滑 · 游</div>
@@ -322,17 +451,24 @@ window.addEventListener('error', (e) => {
 <div id="hint"></div>
 <div id="lyric"><div class="t"></div><div class="d"></div></div>
 <div id="prog"><i></i></div>
-<div id="veil"><div class="t"></div><div class="d"></div><div class="k"></div></div>
+<div id="veil">
+  <div class="t"></div><div class="d"></div><div class="k"></div>
+  <!-- 只有「集齐六个音再死」的神圣结局才给这一排（见 syncDom/paintVeil） -->
+  <div class="btns" id="veilBtns">
+    <a class="vbtn" id="veilNext" href="index.html?next=sea">下 一 关</a>
+    <a class="vbtn ghost" id="veilHome" href="index.html">返 回 首 页</a>
+  </div>
+</div>
 <a id="back" class="on" href="index.html">← 选关</a>
 <pre id="report"></pre>
 
 <div id="boot">
   <b>跃</b>
   <div class="rule"></div>
-  <div class="sub">上篇 · 一次下潜</div>
+  <div class="sub">上篇</div>
   <div class="sub" style="opacity:.62;margin-top:6px">往下滑 · 下潜　　往上滑 · 出水换气</div>
   <div class="sub" style="opacity:.44;margin-top:14px;font-size:10.5px;line-height:1.9">
-    找到同伴 → 歌多一个音<br>气只在海面回满
+    找到同伴 · 收集音符<br>在海洋里请注意氧气
   </div>
   <div class="go">开始</div>
 
@@ -356,7 +492,7 @@ window.addEventListener('error', (e) => {
 import { SeaRenderer } from './js/sea-render.js';
 import { SeaAudio } from './js/sea-audio.js';
 import { SeaWhale } from './js/sea-whale.js';
-import { SeaGame, SEA_STRATA } from './js/sea-game.js';
+import { SeaGame } from './js/sea-game.js';
 import { Sound } from './js/audio.js';
 import { QUALITY, LEVELS } from './js/quality.js';
 import { clamp } from './js/util.js';
@@ -383,6 +519,7 @@ const elLyric = document.getElementById('lyric');
 const elProg = document.getElementById('prog');
 const elProgBar = elProg.firstElementChild;
 const elVeil = document.getElementById('veil');
+const elVeilBtns = document.getElementById('veilBtns');
 const elBack = document.getElementById('back');
 
 const qName = Q.get('q');
@@ -471,9 +608,9 @@ let fpsAcc = 0, fpsN = 0, fpsShown = 0;
 // 这两个必须在任何 syncDom 之前就存在：selftest / auto 分支会同步调 syncDom，
 // 声明晚一行就是 TDZ 报错（曾把整页打成 "ERR ... before initialization"）。
 let endShown = '';
-let lyricT = 0;
-let lastStrata = '';
-let lastHp = 1000;   // 上一次画出来的血量（千分位），用来判断"这一帧要不要闪"
+let lyricT = 0;        // 任务卡收起时补显示歌词用的本地计时
+let lastLyricSeq = -1; // 上一次写进 DOM 的歌词序号（事件驱动，序号变才改字）
+let lastHp = 1000;     // 上一次画出来的血量（千分位），用来判断"这一帧要不要闪"
 
 const game = new SeaGame(r, sea, whaleArt);
 
@@ -527,6 +664,9 @@ if (Q.get('codex') != null) {
     game.codex.push({ name: '', depth: game.mates[i].depth, voice: i + 2 });
   }
   game.voices = Math.min(7, 1 + n);
+  // 六个音齐了就等于"它该走了"：和真实路径（_answer 里置 2.6）保持一致，
+  // 这样 ?codex=6 才能验到自动沉底，而不是停在原地等玩家撞死。
+  if (n >= game.mates.length) game._sacredIn = 2.6;
 }
 // 调试：?dives=N 以前是世界阶段；现在阶段跟着**污染量**走，
 // 所以这个参数改成写 soil（截图对比海面用），保持旧链接还能用。
@@ -544,6 +684,38 @@ if (Q.get('sink') === '1') {
 }
 // 调试：?roll=0~1 直接摆出翻肚皮的进度（配合 ?frozen=1 核对旋转方向）
 if (Q.get('roll') != null) game.deadRoll = clamp(parseFloat(Q.get('roll')), 0, 1);
+// 调试/截图：?sacred=1 直接进神圣结局（先把六个音补齐，再按"集齐后死亡"处理）。
+// ?st=秒 指定已经演到第几秒，?clear=0~1 直接钉住世界洗净程度（配合 ?frozen=1 拍静帧）。
+if (Q.get('sacred') === '1') {
+  for (let i = 0; i < game.mates.length; i++) {
+    game.mates[i].answered = true;
+    game.mates[i].found = true;
+    game.codex.push({ name: '', depth: game.mates[i].depth, voice: i + 2 });
+  }
+  game.voices = 7;
+  game.sacred = true;
+  game.sacredT = Math.max(0, parseFloat(Q.get('st') || '0') || 0);
+  game.sinkT = game.sacredT;
+  game.clearK = clamp(parseFloat(Q.get('clear') || '0') || 0, 0, 1);
+  game._sacredIdx = -1;
+  game.mode = 'sacred';
+  game.depth = clamp(parseFloat(Q.get('depth') || '0.55') || 0.55, 0, 1);
+  game.aimDepth = game.depth;
+}
+// 调试：?bled=1 假装这一局流过血（验证 F4 的"首次带血跃出"）
+if (Q.get('bled') === '1') game.hasBled = true;
+// 调试：?hookcut=1 假装刚被鱼钩划伤（验证 F5）
+if (Q.get('hookcut') === '1') game._hookCut = true;
+// 调试/截图：?cue=palace|s0|s1|f1 直接挂一句歌词（不跑触发条件）
+if (Q.get('cue')) {
+  const CUES = {
+    f1: { name: '海洋静谧依旧', line: '我用背鳍裁开起伏的褶皱' },
+    palace: { name: '那沉睡的宫殿', line: '若交出海底项链，我们能不能幸免。' },
+    s0: { name: '月光无声弹奏', line: '我深情地唱着听不见的歌' },
+    s1: { name: '那无尽的夜', line: '那盏灯塔在忽明忽灭' },
+  };
+  if (CUES[Q.get('cue')]) game._say(CUES[Q.get('cue')], 9.0);
+}
 // 调试：?vd=-0.8 直接给一个垂直速度（空中姿态截图用，配合 ?frozen=1&depth=-0.16）
 if (Q.get('vd') != null) game.vD = clamp(parseFloat(Q.get('vd')), -2, 2);
 
@@ -582,6 +754,8 @@ function frameState() {
     life: game.life,
     murk: game.murk,
     vision: game.visionK,
+    // 神圣结局：沉船在远景层里淡出（网/钩/塑料在玩法层里淡出）
+    clear: game.clearK,
     dim: game.dark,
     // 缺氧：氧气低于 35% 开始收视野，越低收得越狠
     panic: game.oxy < 0.35 ? (0.35 - game.oxy) / 0.35 : 0,
@@ -644,7 +818,8 @@ function frameState() {
     // 水面之上时改到实体层之后画：不然跃出去的那一下会被远处的城市盖住
     lateWhale: game.depth < 0.12,
     // 沉底与幻象：鲸落到珊瑚丛里，被枝梢接住 —— 顺序换了，不是把它调透明
-    whaleBehind: game.mode === 'sinking' || game.mode === 'vision' || game.mode === 'endB',
+    whaleBehind: game.mode === 'sinking' || game.mode === 'vision'
+      || game.mode === 'sacred' || game.mode === 'endB',
     sprite: whaleArt,
     // 海床上的东西（骨架 → 珊瑚）单独一层，画在鲸之前
     bedLayer: (ctx, R) => game.drawBedLayer(ctx, R),
@@ -772,7 +947,7 @@ function runAuto() {
     px0 = ` px=${d[0]},${d[1]},${d[2]}`;
   } catch (_) {}
   report.classList.add('on');
-  report.textContent = `frames=${N} mode=${H.mode} depth=${H.depth.toFixed(2)} oxy=${H.oxygen.toFixed(2)} hp=${H.hp.toFixed(2)} scar=${H.scars} mut=${H.mut} ring=${H.rings} voices=${H.voices}/${H.voicesAll} codex=${H.codex} dives=${H.dives} dark=${H.dark.toFixed(2)} mates=[${game.mates.map(m=>m.depth.toFixed(2)+':'+(m.answered?'Y':(m.found?'n':'-'))).join(' ')}] kit=${game.kit.length} fish=${game.fish.length} gull=${game.gulls.length}${px0} maxV=${maxV.toFixed(2)} minD=${minD.toFixed(2)}${err}`;
+  report.textContent = `frames=${N} mode=${H.mode} depth=${H.depth.toFixed(2)} oxy=${H.oxygen.toFixed(2)} hp=${H.hp.toFixed(2)} scar=${H.scars} mut=${H.mut} ring=${H.rings} voices=${H.voices}/${H.voicesAll} codex=${H.codex} dives=${H.dives} dark=${H.dark.toFixed(2)} clear=${H.clear.toFixed(2)} verse=[${H.lyricName}|${H.lyricLine}] seq=${H.lyricSeq} sacred=${H.sacred?1:0} bled=${game.hasBled?1:0} mates=[${game.mates.map(m=>m.depth.toFixed(2)+':'+(m.answered?'Y':(m.found?'n':'-'))).join(' ')}] kit=${game.kit.length} fish=${game.fish.length} gull=${game.gulls.length}${px0} maxV=${maxV.toFixed(2)} minD=${minD.toFixed(2)}${err}`;
   if (trace && traceLines.length) report.textContent += '\n' + traceLines.join('\n');
 }
 
@@ -783,13 +958,11 @@ const VEIL = {
     d: `海面很亮。\n第 ${H.stage} 阶段的海，你看见了最后一眼。`,
     k: '「想替人世间　说一声抱歉」',
   }),
-  endB: (H) => ({
+  // 【用户 2026-12-07】神圣结局不再单独写一段"海变干净了"的解说：
+  // 水色、塑料、渔网在画面上已经演完了，文字只留这一句。
+  endB: () => ({
     t: '最美丽的花园',
-    // 两种死法，同一个花园。但死因不同，最后那句也该不同 ——
-    // 气断是"没撑到"，血尽是"被这片海弄坏的"。
-    d: H.deadReason === 'hp'
-      ? '血散进水里，珊瑚把它接住了。\n它最后看见的，是第一层的样子。'
-      : '珊瑚是彩色的，鱼群绕着你转。\n那是第一层的样子 —— 也是最后的样子。',
+    d: '鱼儿又跃出海面，珊瑚在海底蜿蜒。',
     k: '「还是说　有人类就无解」',
   }),
 };
@@ -813,8 +986,10 @@ function syncDom() {
   const H = game.hud();
   // 结局时连"还剩多少秒"都不该留在屏幕上 —— 那时候已经没有秒了
   domSet(elHud, 'off', H.mode !== 'play', (v) => elHud.classList.toggle('off', v));
-  // 只在标题页 / 结局给返回键；正在游的时候藏起来，免得手指误触
-  domSet(elBack, 'on', H.mode !== 'play', (v) => elBack.classList.toggle('on', v));
+  // 只在标题页 / 结局给返回键；正在游的时候藏起来，免得手指误触。
+  // 神圣结局那十几秒也不给 —— 那一段是"看着它沉下去"，不该有出口。
+  domSet(elBack, 'on', H.mode !== 'play' && H.mode !== 'sacred',
+    (v) => elBack.classList.toggle('on', v));
 
   const waveTxt = `${H.strata}　·　${(H.depth / H.depthMax).toFixed(2)}`;
   domSet(elWave, 't', waveTxt, (v) => { elWave.textContent = v; });
@@ -850,10 +1025,10 @@ function syncDom() {
   });
 
   const bandOn = H.band !== 'mid';
-  const bandTxt = H.band === 'surface'
-    ? (!H.atAir ? '水面 · 再上去一点才够得着空气'
-      : game.kit.some((k) => k.type === 'slick') ? '水面 · 油污里，你最显眼' : '水面 · 能被看见')
-    : H.band === 'abyss' ? '深渊 · 它看不见你，你也看不见路' : '';
+  // 【用户 2026-12-07】三条都收成一个词：水面 / 深渊。
+  // 上一版把"再上去一点""油污里你最显眼""看不见路"全塞在这一行，
+  // 读起来像操作说明，不像一个地方的名字。
+  const bandTxt = H.band === 'surface' ? '水面' : H.band === 'abyss' ? '深渊' : '';
   domSet(elBand, 'on', bandOn, (v) => elBand.classList.toggle('on', v));
   domSet(elBand, 't', bandTxt, (v) => { elBand.textContent = v; });
 
@@ -869,13 +1044,13 @@ function syncDom() {
     if (H.mateFound) {
       // 6 秒的合唱要有读数：不然玩家会以为"贴着它怎么什么都没发生"。
       const left = Math.max(1, Math.ceil((1 - H.mateResp) * 6));
-      objTxt = `和它一起唱 · 还有 ${left} 秒`;
+      objTxt = `回应同伴 · 还有 ${left} 秒`;
       objColor = '#e8c07a';
     }
-    else if (H.hp < 0.26) { objTxt = '血快没了 · 别再碰钩子和塑料'; objColor = '#ff8a76'; }
-    else if (H.oxygen < 0.24) { objTxt = '气不够了 · 往上滑，把头探出去'; objColor = '#ff9a86'; }
-    else if (H.band === 'surface') { objTxt = '换完了就走 · 下面才是家'; objColor = '#a6c8d8'; }
-    else if (H.blood > 0) { objTxt = '你在流血 · 海鸥看见了'; objColor = '#d8988a'; }
+    else if (H.hp < 0.26) { objTxt = '你在流血 · 小心钩子和塑料'; objColor = '#ff8a76'; }
+    else if (H.oxygen < 0.24) { objTxt = '气不够了 · 往上滑，跃出海面'; objColor = '#ff9a86'; }
+    // 【用户 2026-12-07】删掉"换完了就走 · 下面才是家"（D14）。
+    else if (H.blood > 0) { objTxt = '你在流血 · 小心钩子和塑料'; objColor = '#d8988a'; }
     // 目标行永远带一个分母：这是"流程清不清晰"的答案。
     // 上一版只写"找到同伴"，玩家不知道要找几只、找了几个。
     else {
@@ -895,29 +1070,36 @@ function syncDom() {
     && game.t < 11 && !Q.get('auto') && Q.get('bench') !== '1';
   domSet(elGuide, 'on', guideOn, (v) => {
     elGuide.classList.toggle('on', v);
-    // 卡片收起的那一下，把本段歌词补回来。
+    // 卡片收起的那一下，把当前这一句歌词补回来。
     // 卡片正好压在 0.30h 的歌词行上，前 11 秒的句子本来会被它吃掉 ——
     // 而"我用背鳍裁开起伏的褶皱"是第一段唯一的机会。
-    if (!v && H.mode === 'play') {
-      const S = SEA_STRATA[H.strataIdx - 1] || SEA_STRATA[0];
+    if (!v && H.mode === 'play' && H.lyricLine) {
       const [tEl, dEl] = elLyric.children;
-      tEl.textContent = S.line;
-      dEl.textContent = H.strata;
+      tEl.textContent = H.lyricLine;
+      dEl.textContent = H.lyricName || '';
+      elLyric.classList.toggle('blood', !!H.lyricBlood);
       lyricT = 3.4;
     }
   });
 
-  // 跨入新的一段时给一次歌词。它不是标语，所以只挂 2.8 秒。
-  if (H.strata !== lastStrata) {
-    lastStrata = H.strata;
-    lyricT = 3.0;
+  // 歌词：事件驱动（用户 2026-12-07）。序号变一次 = 换了一句，
+  // 包括神圣结局那八句血字。只认序号，不猜段名 —— 同名歌词也会重播。
+  if (H.lyricSeq !== lastLyricSeq) {
+    lastLyricSeq = H.lyricSeq;
     const [tEl, dEl] = elLyric.children;
-    const S = SEA_STRATA[H.strataIdx - 1] || SEA_STRATA[0];
-    tEl.textContent = S.line;
-    dEl.textContent = H.strata;
+    tEl.textContent = H.lyricLine || '';
+    dEl.textContent = H.lyricName || '';
+    // 血字动画要每句重放：先摘掉类、强制一次重排，再挂回去
+    elLyric.classList.remove('blood');
+    void elLyric.offsetWidth;
+    elLyric.classList.toggle('blood', !!H.lyricBlood);
+    lyricT = 0;
   }
   lyricT = Math.max(0, lyricT - 0.06);
-  domSet(elLyric, 'on', H.mode === 'play' && lyricT > 0 && !guideOn, (v) => elLyric.classList.toggle('on', v));
+  // 普通游玩 + 神圣结局都显示歌词；普通沉底/幻象不显示
+  const lyricShow = (H.lyricOn || lyricT > 0)
+    && !guideOn && (H.mode === 'play' || H.mode === 'sacred');
+  domSet(elLyric, 'on', lyricShow, (v) => elLyric.classList.toggle('on', v));
 
   // 长按进度：回应同类 / 献祭项链
   let prog = 0;
@@ -949,18 +1131,27 @@ function markSeen() {
   try { localStorage.setItem('hold-the-bridge:sea', '1'); } catch (_) {}
 }
 
+let lastVeilKey = '';
 function paintVeil() {
   const H = game.hud();
   if (H.mode === 'play') return;
   const v = VEIL[H.mode] && VEIL[H.mode](H);
   if (!v) return;
   const [tEl, dEl, kEl] = elVeil.children;
-  if (tEl.textContent !== v.t) {
+  // 用 mode + sacred + 标题做键：普通结局和神圣结局标题相同，
+  // 只比 textContent 会漏掉"同一个标题、不同描述"的那一次。
+  const key = `${H.mode}|${H.sacred ? 1 : 0}|${v.t}`;
+  if (key !== lastVeilKey) {
+    lastVeilKey = key;
     tEl.textContent = v.t;
     dEl.textContent = v.d || '';
     kEl.textContent = v.k || '';
     elVeil.classList.add('on');
   }
+  // 「下一关 / 返回首页」只在神圣结局出现（用户 2026-12-07）。
+  // 没集齐六个音的死局没有下一关 —— 那是一条死路，不该给出口。
+  const showBtns = H.mode === 'endB' && H.sacred;
+  if (elVeilBtns) elVeilBtns.classList.toggle('on', showBtns);
 }
 
 function loop(now) {
