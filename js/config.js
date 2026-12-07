@@ -41,6 +41,18 @@ export const CFG = {
     iframe: 0.8, // 被咬后的无敌时间
   },
 
+  // ---- 气氛粒子密度（用户 2026-12-07：粒子太多，桥面上尤其挡视线）----
+  // 这里只管"不参与玩法的气氛粒子"。战斗粒子（血/火花）的倍数在 particleScale，
+  // 乘在 spawnParticles 的颗数上 —— 想把画面调干净只改这里，别去动各处调用点。
+  fx: {
+    motes: 18, // 空气浮尘颗数（原来 44，糊在桥面上像一层灰）
+    moteAlpha: 0.26, // 浮尘最亮时的透明度（原来 0.42）
+    particleScale: 0.6, // 击杀/受击粒子倍数（原来 1）
+    butterflies: 9, // 花仙子身边绕飞的蝴蝶数（原来是撒满全屏的 10 只）
+    fireflies: 26, // 第四关两岸的萤火虫（原来 14）
+    firefliesRoad: 14, // 第四关桥面上空的萤火虫（新加）
+  },
+
   // ---- 奖励门 ----
   // 用户反馈：不要弹窗让玩家选。改成桥上左右各一块面板，
   // 各带一个加成（+ / × / − 三种运算），门滑到英雄面前时
@@ -814,18 +826,25 @@ export const waveTuning = (w) => CFG.wave[waveKind(w)] || null;
 export const specialWave = (w) => ((CFG.level && CFG.level.specialWaves) || {})[w] || null;
 
 // 武器质变阶梯：按"攻击类升级"累计点数解锁，纯视觉 + 轻微加成
+// 【用户 2026-12-07】"默认角色的弹道只有几种，大概在关卡一半后就不变化了，再加几种"。
+// 原来只有 0/2/4/7 四档 —— 一关 15 波、每波最多 1 点，打到第 8 波就顶到"毁灭者"，
+// 后半程子弹一颗样。现在拉到 7 档（9/12/15 三档在后半程与无尽模式里才会出现），
+// 并且高档不止换颜色，shape 会换造型（orb 圆弹 / shard 菱形 / star 星芒 / nova 光环）。
 export const WEAPON_TIERS = [
-  { at: 0, name: '制式弹', color: '#ffd97a', glow: '#ffae2e', radiusMul: 1.0, trail: 0.5, splash: 0 },
-  { at: 2, name: '强化弹', color: '#ffb347', glow: '#ff7a18', radiusMul: 1.25, trail: 0.7, splash: 0 },
-  { at: 4, name: '等离子', color: '#7df9ff', glow: '#12b6ff', radiusMul: 1.5, trail: 1.0, splash: 0.035 },
-  { at: 7, name: '毁灭者', color: '#ff7df2', glow: '#c21bff', radiusMul: 1.85, trail: 1.3, splash: 0.06 },
+  { at: 0, name: '制式弹', color: '#ffd97a', glow: '#ffae2e', radiusMul: 1.0, trail: 0.5, splash: 0, shape: 'orb' },
+  { at: 2, name: '强化弹', color: '#ffb347', glow: '#ff7a18', radiusMul: 1.25, trail: 0.7, splash: 0, shape: 'orb' },
+  { at: 4, name: '等离子', color: '#7df9ff', glow: '#12b6ff', radiusMul: 1.5, trail: 1.0, splash: 0.035, shape: 'orb' },
+  { at: 7, name: '毁灭者', color: '#ff7df2', glow: '#c21bff', radiusMul: 1.85, trail: 1.3, splash: 0.06, shape: 'orb' },
+  { at: 9, name: '裂空弹', color: '#c9a6ff', glow: '#7b3cff', radiusMul: 2.0, trail: 1.5, splash: 0.075, shape: 'shard' },
+  { at: 12, name: '星陨弹', color: '#d8fbff', glow: '#37d5ff', radiusMul: 2.15, trail: 1.7, splash: 0.09, shape: 'star' },
+  { at: 15, name: '湮灭弹', color: '#fff4d2', glow: '#ff8a2e', radiusMul: 2.3, trail: 1.9, splash: 0.105, shape: 'nova' },
 ];
 
 // 哪些升级算作"攻击类"，用于推进武器质变
 // （iceLane/fireLane 是第三关给单条弹道加属性的，本质也是进攻手段，算进去）
 // 【m02685】'splash'（高爆弹头）已从奖励墙删掉，这里也一并去掉；
 // 溅射机制本身还在 —— 它是武器质变自带的（等离子 0.035 / 毁灭者 0.06，见 WEAPON_TIERS）。
-export const OFFENSIVE_KEYS = ['damage', 'rateMul', 'pierce', 'bullets', 'crit', 'critMul', 'bulletSpeedMul', 'iceLane', 'fireLane'];
+export const OFFENSIVE_KEYS = ['damage', 'rateMul', 'pierce', 'bullets', 'crit', 'bulletSpeedMul', 'iceLane', 'fireLane', 'blessing'];
 
 // ---- 第三关：主角变身豌豆射手 ----
 // 用户 m02771 的原话是"弹道 +1 换双头豌豆射手，以此类推"，所以这里的档位
@@ -898,78 +917,71 @@ export function heroDef(id) {
 // 现在每条加成会在桥上变成一块面板：op 是运算符号（+ / × / −），
 // amt 是大字，short 是小字说明。玩家靠"走位站在桥的左半边还是右半边"来选。
 // apply 里是纯数值增量，由 game.js 统一解释，避免循环依赖
+// 【用户 2026-12-07】奖励墙瘦身与调参：
+//   删掉 液氮弹 / 轻装疾行 / 能量护盾 / 磁力吸取 / 超导电容 / 重装弹头 /
+//        珊瑚装甲 / 气泡护盾 / 荆棘皮甲 / 疾风皮靴（共 10 条）；
+//   致命一击 + 破坏者合并成一条（暴击率 +12% / 暴伤 +30%）；
+//   急速扳机、洋流加速 改成 ×1.5；鱼雷 改成空袭伤害 ×3；巨型樱桃 改成范围 ×2；
+//   精灵祝福 改成"不论英雄都多一条蝴蝶弹道"；独角兽加能 改成"立即就绪、无需充能"。
+//
+// color / icon 是奖励门的视觉身份：颜色跟着效果走，icon 由 render.js 的 _gateIcon 画。
+// 同样的 tag 会有不同颜色，玩家隔着一屏也能凭颜色/图形认出"这是攻速还是暴击"。
 export const UPGRADES = [
-  { id: 'damage', name: '火力强化', desc: '子弹伤害 +1', tag: '伤害', max: 12, op: '+', amt: '1', short: '子弹伤害', apply: { damage: 1 } },
-  { id: 'rateMul', name: '急速扳机', desc: '射速 ×1.18', tag: '射速', max: 8, op: '×', amt: '1.18', short: '射速', apply: { rateMul: 1.18 } },
-  { id: 'pierce', name: '穿甲弹头', desc: '穿透 +1，子弹可穿过敌人', tag: '弹道', max: 5, op: '+', amt: '1', short: '穿透', apply: { pierce: 1 } },
-  { id: 'bullets', name: '双管齐射', desc: '弹道 +1，同时射出多颗子弹', tag: '弹道', max: 4, op: '+', amt: '1', short: '弹道数', apply: { bullets: 1 } },
-  { id: 'crit', name: '致命一击', desc: '暴击率 +12%', tag: '伤害', max: 6, op: '+', amt: '12%', short: '暴击率', apply: { crit: 0.12 } },
-  { id: 'critMul', name: '破坏者', desc: '暴击伤害 +60%', tag: '伤害', max: 5, op: '+', amt: '60%', short: '暴击伤害', apply: { critMul: 0.6 } },
-  // 【m02685】用户要求删掉"子弹溅射"（原 { id: 'splash', name: '高爆弹头',
-  // desc: '子弹附带溅射伤害', max: 5, apply: { splash: 0.03 } }）；
-  // splashDamage() 那套机制留着给武器质变用（等离子 / 毁灭者自带溅射）。
-  { id: 'ice', name: '液氮弹', desc: '命中减速敌人 45%', tag: '特效', max: 2, op: '−', amt: '35%', short: '敌人速度', apply: { ice: 1 } },
-  { id: 'burn', name: '燃烧弹', desc: '命中点燃敌人，持续掉血', tag: '特效', max: 4, op: '+', amt: '点燃', short: '持续伤害', apply: { burn: 1 } },
-  { id: 'bulletSpeedMul', name: '高速弹药', desc: '子弹飞行速度 ×1.22', tag: '弹道', max: 4, op: '×', amt: '1.22', short: '子弹速度', apply: { bulletSpeedMul: 1.22 } },
-  { id: 'moveMul', name: '轻装疾行', desc: '英雄移动速度 ×1.16', tag: '机动', max: 5, op: '×', amt: '1.16', short: '移动速度', apply: { moveMul: 1.16 } },
-  { id: 'maxHp', name: '装甲加固', desc: '生命上限 +1，并回满生命', tag: '生存', max: 6, op: '+', amt: '1', short: '生命上限', apply: { maxHp: 1, healFull: true } },
-  { id: 'heal', name: '战地医疗', desc: '立即回复 2 点生命', tag: '生存', max: 99, op: '+', amt: '2', short: '立即回血', apply: { heal: 2 } },
-  { id: 'shieldPerWave', name: '能量护盾', desc: '每波开始时获得 1 层护盾', tag: '生存', max: 4, op: '+', amt: '1', short: '每波护盾', apply: { shieldPerWave: 1 } },
-  { id: 'dropChance', name: '磁力吸取', desc: '击杀有几率掉落治疗包', tag: '生存', max: 4, op: '+', amt: '7%', short: '掉落几率', apply: { dropChance: 0.07 } },
-  // 【m02503】用户要求"去掉脉冲 AOE"：原 { id: 'pulse', name: '过载脉冲', max: 4,
-  // apply: { pulse: 1 } } 已从奖励墙下架（机制代码还留着，只是再也不会被抽到）。
-  { id: 'chargeMul', name: '超导电容', desc: '空袭充能速度 ×1.4', tag: '特效', max: 4, op: '×', amt: '1.4', short: '充能速度', apply: { chargeMul: 1.4 } },
-  { id: 'strikeMul', name: '重装弹头', desc: '空袭伤害 ×1.5', tag: '特效', max: 4, op: '×', amt: '1.5', short: '空袭伤害', apply: { strikeMul: 1.5 } },
+  { id: 'damage', name: '火力强化', desc: '子弹伤害 +1', tag: '伤害', max: 12, op: '+', amt: '1', short: '子弹伤害', apply: { damage: 1 }, color: '#ff6b4a', icon: 'blade' },
+  // 射速上限 5：0.3s ÷ 5 = 0.06s，正好是 fire() 里的冷却地板；再高就是白给。
+  { id: 'rateMul', name: '急速扳机', desc: '射速 ×1.5', tag: '射速', max: 5, op: '×', amt: '1.5', short: '射速', apply: { rateMul: 1.5 }, color: '#ffd166', icon: 'bolt' },
+  { id: 'pierce', name: '穿甲弹头', desc: '穿透 +1，子弹可穿过敌人', tag: '弹道', max: 5, op: '+', amt: '1', short: '穿透', apply: { pierce: 1 }, color: '#7df9ff', icon: 'arrow' },
+  { id: 'bullets', name: '双管齐射', desc: '弹道 +1，同时射出多颗子弹', tag: '弹道', max: 4, op: '+', amt: '1', short: '弹道数', apply: { bullets: 1 }, color: '#5ce1ff', icon: 'triple' },
+  // 【用户 2026-12-07】致命一击 + 破坏者合并：一次同时给暴击率和暴伤。
+  { id: 'crit', name: '致命一击', desc: '暴击率 +12%，暴击伤害 +30%', tag: '伤害', max: 5, op: '+', amt: '12%', short: '暴击率', short2: '暴伤 +30%', apply: { crit: 0.12, critMul: 0.3 }, color: '#ff4d6d', icon: 'star' },
+  // 【m02685】高爆弹头（splash）已下架，溅射机制留给武器质变（等离子 / 毁灭者）。
+  { id: 'burn', name: '燃烧弹', desc: '命中点燃敌人，持续掉血', tag: '特效', max: 4, op: '+', amt: '点燃', short: '持续伤害', apply: { burn: 1 }, color: '#ff9f43', icon: 'flame' },
+  { id: 'bulletSpeedMul', name: '高速弹药', desc: '子弹飞行速度 ×1.22', tag: '弹道', max: 4, op: '×', amt: '1.22', short: '子弹速度', apply: { bulletSpeedMul: 1.22 }, color: '#a8ff9e', icon: 'wind' },
+  { id: 'maxHp', name: '装甲加固', desc: '生命上限 +1，并回满生命', tag: '生存', max: 6, op: '+', amt: '1', short: '生命上限', apply: { maxHp: 1, healFull: true }, color: '#5a8dff', icon: 'shield' },
+  { id: 'heal', name: '战地医疗', desc: '立即回复 2 点生命', tag: '生存', max: 99, op: '+', amt: '2', short: '立即回血', apply: { heal: 2 }, color: '#4dff9a', icon: 'cross' },
+  // 【m02503】过载脉冲（pulse）已下架，机制代码保留。
+  // 【用户 2026-12-07】液氮弹 / 轻装疾行 / 能量护盾 / 磁力吸取 / 超导电容 / 重装弹头已删。
 
   // ---- 第二关专属（l2: true，只在"疯狂水世界"的奖励门里出现）----
-  // 一部分是海洋味道的数值加成（比第一关更猛，因为海里的怪也更猛），
-  // 一部分是本关独有的新玩法（水雷 / 气泡护盾）。
-  // 【m02685】用户要求删掉"子弹伤害 +2"（原 { id: 'deepSea', name: '深海弹头',
-  // apply: { damage: 2 } }）—— 伤害只保留通用那条 +1（火力强化）。
-  { id: 'current', name: '洋流加速', desc: '射速 ×1.25', tag: '射速', max: 5, op: '×', amt: '1.25', short: '射速', apply: { rateMul: 1.25 }, l2: true },
-  { id: 'coralArmor', name: '珊瑚装甲', desc: '生命上限 +2，并回满生命', tag: '生存', max: 3, op: '+', amt: '2', short: '生命上限', apply: { maxHp: 2, healFull: true }, l2: true },
-  { id: 'bubbleShield', name: '气泡护盾', desc: '每波开始时获得 2 层护盾', tag: '生存', max: 3, op: '+', amt: '2', short: '每波护盾', apply: { shieldPerWave: 2 }, l2: true },
-  { id: 'mine', name: '布设水雷', desc: '每波开始时在前方布 3 颗水雷，敌人碰到就炸', tag: '特效', max: 3, op: '+', amt: '3 颗', short: '水雷', apply: { mine: 1 }, l2: true },
-  { id: 'torpedo', name: '鱼类鱼雷', desc: '空袭伤害 ×1.6', tag: '特效', max: 3, op: '×', amt: '1.6', short: '空袭伤害', apply: { strikeMul: 1.6 }, l2: true },
+  // 【用户 2026-12-07】珊瑚装甲 / 气泡护盾已删；鱼雷改成 ×3。
+  { id: 'current', name: '洋流加速', desc: '射速 ×1.5', tag: '射速', max: 5, op: '×', amt: '1.5', short: '射速', apply: { rateMul: 1.5 }, color: '#4fe3ff', icon: 'wave', l2: true },
+  { id: 'mine', name: '布设水雷', desc: '每波开始时在前方布 3 颗水雷，敌人碰到就炸', tag: '特效', max: 3, op: '+', amt: '3 颗', short: '水雷', apply: { mine: 1 }, color: '#4fd1c5', icon: 'mine', l2: true },
+  { id: 'torpedo', name: '鱼雷', desc: '空袭伤害 ×3', tag: '特效', max: 3, op: '×', amt: '3', short: '空袭伤害', apply: { strikeMul: 3 }, color: '#5aa9ff', icon: 'torpedo', l2: true },
 
   // ---- 第三关专属（l3: true，只在"疯狂草坪"的奖励门里出现）----
-  // 用户 m02771 明确要求：奖励墙独属【寒冰】【炎火】，而且吃到只改一条弹道
-  // （不是全队变属性）—— 所以 iceLane / fireLane 是这一关的核心构筑件，
-  // 弹道越多，越能混出"一半冰一半火"的场面。
-  // 【m02403】用户要求"提高炎火和寒冰的出现概率"：给这两条 3 倍权重
-  // （weight 见 openGates 的加权抽取，没写 weight 的都按 1 算）。
-  // 【m02503】效果改了：不再是"把那条弹道换成寒冰/炎火"，而是**那条弹道一发吐两颗**
-  // （一颗普通豌豆 + 一颗带效果的）—— 所以它同时也是实打实的火力增长；
-  // 所有弹道都带上属性之后，这两条就不再出现在奖励门里（避免重复）。
-  { id: 'iceLane', name: '寒冰弹道', desc: '一条弹道变寒冰：一发两颗，寒冰弹命中减速 55%', tag: '特效', max: 6, op: '+', amt: '寒冰', short: '寒冰豌豆', apply: { iceLane: 1 }, l3: true, weight: 3 },
-  { id: 'fireLane', name: '炎火弹道', desc: '一条弹道变炎火：一发两颗，炎火弹命中持续燃烧', tag: '特效', max: 6, op: '+', amt: '炎火', short: '炎火豌豆', apply: { fireLane: 1 }, l3: true, weight: 3 },
-  // 【m02403】用户要求去掉奖励墙上的「阳光 +1」（原 sunflower / sunWave）：
-  // 阳光本来就会自己掉、还会自动吸附过来，再多掉一个只是白给；名额让给冰火。
-  { id: 'sunValue', name: '阳光充沛', desc: '每个阳光的充能与攻击加成 ×1.6', tag: '特效', max: 3, op: '×', amt: '1.6', short: '阳光效果', apply: { sunMul: 1.6 }, l3: true },
-  { id: 'cherryBig', name: '巨型樱桃', desc: '樱桃炸弹范围 ×1.35', tag: '特效', max: 3, op: '×', amt: '1.35', short: '樱桃范围', apply: { cherryR: 1.35 }, l3: true },
+  // 用户 m02771：奖励墙独属【寒冰】【炎火】，吃到只改一条弹道，弹道越多越能混出"一半冰一半火"。
+  // 【m02403】寒冰/炎火 3 倍权重；【m02503】改成那条弹道"一发吐两颗"。
+  // 所有弹道都带上属性之后，这两条就不再出现在奖励门里（避免白给）。
+  { id: 'iceLane', name: '寒冰弹道', desc: '一条弹道变寒冰：一发两颗，寒冰弹命中减速 55%', tag: '特效', max: 6, op: '+', amt: '寒冰', short: '寒冰豌豆', apply: { iceLane: 1 }, color: '#6fd0ff', icon: 'snow', l3: true, weight: 3 },
+  { id: 'fireLane', name: '炎火弹道', desc: '一条弹道变炎火：一发两颗，炎火弹命中持续燃烧', tag: '特效', max: 6, op: '+', amt: '炎火', short: '炎火豌豆', apply: { fireLane: 1 }, color: '#ff7a3c', icon: 'flame', l3: true, weight: 3 },
+  // 【m02403】阳光 +1（sunflower / sunWave）已按用户要求下架，这里只剩"阳光充沛"。
+  { id: 'sunValue', name: '阳光充沛', desc: '每个阳光的充能与攻击加成 ×1.6', tag: '特效', max: 3, op: '×', amt: '1.6', short: '阳光效果', apply: { sunMul: 1.6 }, color: '#ffe066', icon: 'sun', l3: true },
+  { id: 'cherryBig', name: '巨型樱桃', desc: '樱桃炸弹范围 ×2', tag: '特效', max: 3, op: '×', amt: '2', short: '樱桃范围', apply: { cherryR: 2 }, color: '#ff5a5a', icon: 'cherry', l3: true },
 
   // ---- 第四关专属（l4: true，只在「穿越异世界」的奖励门里出现）----
-  // 用户 m04749：勇者挥剑（剑气冲击波）/ 花仙子挥魔法棒（魔法粒子），
-  // 所以这一关的构筑件围着"剑气、星尘、独角兽"三条线做：
-  // 剑气=穿透（一刀扫一排）、星尘=弹道数（粒子撒开）、独角兽=多用一次。
-  { id: 'bladeWave', name: '剑气纵横', desc: '穿透 +2，剑气一刀扫过一整排', tag: '弹道', max: 3, op: '+', amt: '2', short: '剑气穿透', apply: { pierce: 2 }, l4: true },
-  { id: 'starVolley', name: '星尘散射', desc: '弹道 +1，魔法粒子多撒一条', tag: '弹道', max: 3, op: '+', amt: '1', short: '弹道数', apply: { bullets: 1 }, l4: true },
-  { id: 'uniCharge', name: '独角兽加能', desc: '本局独角兽可多用 1 次', tag: '特效', max: 3, op: '+', amt: '1 次', short: '独角兽次数', apply: { uniUse: 1 }, l4: true },
-  { id: 'blessing', name: '精灵祝福', desc: '子弹伤害 ×1.15', tag: '伤害', max: 4, op: '×', amt: '1.15', short: '攻击力', apply: { atkMore: 1.15 }, l4: true },
-  { id: 'thornHide', name: '荆棘皮甲', desc: '每波开始时获得 2 层护盾', tag: '生存', max: 3, op: '+', amt: '2', short: '每波护盾', apply: { shieldPerWave: 2 }, l4: true },
-  { id: 'windBoots', name: '疾风皮靴', desc: '移动速度 ×1.2', tag: '机动', max: 4, op: '×', amt: '1.2', short: '移动速度', apply: { moveMul: 1.2 }, l4: true },
+  // 【用户 2026-12-07】荆棘皮甲 / 疾风皮靴已删；精灵祝福改成蝴蝶弹道；
+  // 独角兽加能改成"立即就绪、无需充能"（见 game.js 的 freeStrikes）。
+  { id: 'bladeWave', name: '剑气纵横', desc: '穿透 +2，剑气一刀扫过一整排', tag: '弹道', max: 3, op: '+', amt: '2', short: '剑气穿透', apply: { pierce: 2 }, color: '#cfe6ff', icon: 'slash', l4: true },
+  { id: 'starVolley', name: '星尘散射', desc: '弹道 +1，魔法粒子多撒一条', tag: '弹道', max: 3, op: '+', amt: '1', short: '弹道数', apply: { bullets: 1 }, color: '#c9a6ff', icon: 'star', l4: true },
+  { id: 'uniCharge', name: '独角兽加能', desc: '本局独角兽可多用 1 次（立即就绪，无需充能）', tag: '特效', max: 3, op: '+', amt: '1', short: '独角兽 · 即刻', apply: { uniFree: 1 }, color: '#ffd76a', icon: 'horn', l4: true },
+  { id: 'blessing', name: '精灵祝福', desc: '增加 1 条花仙子蝴蝶弹道（不论英雄）', tag: '弹道', max: 3, op: '+', amt: '1', short: '蝴蝶弹道', apply: { fairyLane: 1 }, color: '#ff6fd8', icon: 'butterfly', l4: true },
 ];
 
 /**
  * 【用户 m04749】第四关的"武器进化"称号：勇者一路从白刃升到龙牙圣剑，
  * 花仙子则是花杖 → 银月法杖 → 星辰法杖 → 星辉圣杖（同一档位，两套名字）。
- * at 的门槛与 WEAPON_TIERS 对齐，tierIdx 两边通用。
+ * 严格按**下标**与 WEAPON_TIERS 对齐（tierIdx 由 WEAPON_TIERS 算出来，这里的 at 只是注释）；
+ * 【用户 2026-12-07】弹道档位加到 7 档，这里也补齐最后三档的名字 ——
+ * 不补的话后半程 HUD 的武器称号会一直卡在"龙牙圣剑"。
  */
 export const WEAPON_TIERS_FANTASY = [
   { at: 0, name: '白刃', fairy: '花杖' },
   { at: 3, name: '精钢剑', fairy: '银月法杖' },
   { at: 7, name: '符文剑', fairy: '星辰法杖' },
   { at: 12, name: '龙牙圣剑', fairy: '星辉圣杖' },
+  { at: 15, name: '苍穹之刃', fairy: '月光花杖' },
+  { at: 18, name: '黎明圣剑', fairy: '星语法杖' },
+  { at: 22, name: '永恒之剑', fairy: '万花之心' },
 ];
 
 // ============================================================
@@ -1075,6 +1087,17 @@ CFG.themes = {
     lawn: {
       stripeA: '#5aa63c',
       stripeB: '#69b747',
+      // 【用户 2026-12-07】"第 3 关地图颜色太单一，模仿植物大战僵尸里深浅不一的草皮"。
+      // 桥面改成 5 列 × N 行的棋盘格草皮：四档绿交替铺（cellA~cellD），
+      // 侧边草坪再叠一层深浅色块 + 割草条带 —— 颜色层次全从这几个值来。
+      cellA: '#6dbd46', // 浅草（棋盘格的亮格）
+      cellB: '#4f9a31', // 深草（棋盘格的暗格）
+      cellC: '#80d056', // 最亮的一档，零星点缀用
+      cellD: '#448a29', // 最暗的一档，零星点缀用
+      cellSeam: 'rgba(34,82,26,0.20)', // 格线（很淡，只负责把棋盘读出来）
+      floor: ['#69b845', '#57a337', '#468a2d', '#79c954', '#3b7d24'], // 两侧草坪的色块
+      mowLight: 'rgba(214,255,170,0.10)', // 割草条带的亮档
+      mowDark: 'rgba(28,70,20,0.10)', // 割草条带的暗档
       dirt: '#a9773f',
       fence: '#c9a165',
       fenceDark: '#8a6234',

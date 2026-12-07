@@ -916,10 +916,16 @@ export class Renderer {
     this._drawRings(ctx, game);
     this._drawWarns(ctx, game);
     this._drawDragonWalls(ctx, game);
+    // 【用户 2026-12-07】第四关的萤火虫：飞在空气里（实体之后、雾之后），
+    // 所以压得住桥面又不会被怪挡住
+    if (CFG.level.skin === 'fantasy') this._drawFireflies(ctx);
     // 【用户 m09695】桥边时不时飞过几只蝴蝶（画在英雄之前：人物永远是焦点）
-    this._drawButterflies(ctx, game);
+    // 【用户 2026-12-07】改成绕花仙子飞：身后那半圈先画、身前那半圈压在她身上，
+    // 拆成两次调用才能被她本人挡住（见 _drawButterflies 的 layer）
+    this._drawButterflies(ctx, game, 'back');
     this._fairyFlowerRing(ctx, game);
     this._drawHero(ctx, game);
+    this._drawButterflies(ctx, game, 'front');
     this._drawShout(ctx, game);
     this._drawAmbient(ctx, game);
     this._drawScreenFx(ctx, game, w, h);
@@ -1077,6 +1083,47 @@ export class Renderer {
         ctx.fill();
       }
     }
+
+    // 【用户 2026-12-07】第三关"地图颜色太单一"：桥两边原来只是三段纯绿渐变。
+    // 这里补两层，全部烘焙进背景（每帧零开销）：
+    //   ① 割草机压出来的条带 —— 从灭点放射的楔形，一亮一暗交替铺满两侧；
+    //   ② 深浅不一的草皮色块 —— 五档绿，近大远小，跟第四关草甸同一套做法。
+    if (CFG.level.skin === 'pvz') {
+      const L = T.lawn;
+      // ① 割草条带：灭点在 (w/2, horizon)，向下张开成一排楔形，交替亮/暗。
+      // 用"底部横向位置"线性插值，不用 tan(角度) —— 边缘那条会算出 1e16 的坐标
+      const N = 18;
+      const botX = (i) => w * 0.5 + (i / N * 2 - 1) * w * 2.2;
+      for (let i = 0; i < N; i++) {
+        ctx.fillStyle = i % 2 ? L.mowDark : L.mowLight;
+        ctx.beginPath();
+        ctx.moveTo(w * 0.5, horizon);
+        ctx.lineTo(botX(i), h + 40);
+        ctx.lineTo(botX(i + 1), h + 40);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // ② 草皮色块：越靠近地平线越小越密（透视），单块很淡，叠出"草皮不是一块布"
+      let pseed = 90210;
+      const prnd = () => {
+        pseed = (pseed * 1103515245 + 12345) & 0x7fffffff;
+        return pseed / 0x7fffffff;
+      };
+      for (let i = 0; i < 170; i++) {
+        const side = i % 2 ? 1 : -1;
+        const d = prnd();
+        const y = horizon + (h - horizon) * Math.pow(d, 1.5);
+        const spread = 0.55 + d * 0.45;
+        const cx3 = w * 0.5 + side * w * (0.24 + prnd() * 0.46) * spread;
+        const rw = w * (0.025 + prnd() * 0.075) * (0.3 + d);
+        ctx.fillStyle = L.floor[(prnd() * L.floor.length) | 0];
+        ctx.globalAlpha = 0.26 + prnd() * 0.30;
+        ctx.beginPath();
+        ctx.ellipse(cx3, y, rw, rw * (0.22 + prnd() * 0.16), (prnd() - 0.5) * 0.5, 0, TAU);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
   }
 
   _drawWater(ctx, w, h) {
@@ -1168,10 +1215,16 @@ export class Renderer {
           }
         }
       }
-      // 萤火虫：同样按屏幕 y 均匀分带，别再全挤在近处
+      // 萤火虫（用户 2026-12-07："第 4 关增加一些萤火虫"）：
+      //   · 两岸：按屏幕 y 均匀分带，贴着草甸低飞；
+      //   · 桥面上空：新加的一层，从桥头一直铺到雾里，高度 0.06~0.36 世界单位 ——
+      //     它们才是"空气里有虫子"的观感来源，所以位置画在桥面之后（见 _drawFireflies）。
+      // 位置只生成一次，画的时候纯按时间漂。
       this._fireflies = [];
-      for (let i = 0; i < 14; i++) {
-        const y = yTop + (yBot - yTop) * ((i + 0.2 + rnd2() * 0.6) / 14);
+      const F = CFG.fx || {};
+      const nBank = F.fireflies || 22;
+      for (let i = 0; i < nBank; i++) {
+        const y = yTop + (yBot - yTop) * ((i + 0.2 + rnd2() * 0.6) / nBank);
         const z = zOf(y);
         const prS = (y - horizon) / CFG.camHeight;
         const edge = cam.roadHalf * prS;
@@ -1181,8 +1234,21 @@ export class Renderer {
         this._fireflies.push({
           x: cam.screenXToWorld(sx, z),
           z,
+          hgt: 0.012,
           phase: rnd2() * TAU,
           speed: 0.5 + rnd2() * 0.9,
+          road: false,
+        });
+      }
+      const nRoad = F.firefliesRoad || 12;
+      for (let i = 0; i < nRoad; i++) {
+        this._fireflies.push({
+          x: (rnd2() * 2 - 1) * cam.roadHalf * 0.85,
+          z: camZ + CFG.zNear + 1.5 + rnd2() * 34,
+          hgt: 0.06 + rnd2() * 0.30,
+          phase: rnd2() * TAU,
+          speed: 0.4 + rnd2() * 0.7,
+          road: true,
         });
       }
       list.sort((a, b) => b.z - a.z); // 远的先画
@@ -1338,24 +1404,8 @@ export class Renderer {
         }
       }
     }
-    // 萤火虫：贴着两岸低飞的小光点，忽明忽暗、慢慢漂
-    // （加色叠加画在雾前面，雾把它们衬得更亮）
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const f of this._fireflies || []) {
-      const fx = f.x + Math.sin(t * f.speed + f.phase) * 0.12;
-      const fz = f.z + Math.cos(t * f.speed * 0.7 + f.phase * 2) * 0.5;
-      const pr2 = cam.project(fx, fz);
-      if (pr2.y < horizon + 1 || pr2.y > h) continue;
-      const blink = 0.35 + 0.65 * Math.pow(0.5 + 0.5 * Math.sin(t * 2.2 + f.phase * 3), 2);
-      const gy = pr2.y - 0.012 * h;
-      this._drawGlow(pr2.x, gy, Math.max(2, 0.007 * h), '#d8ffb0', 0.5 * blink);
-      ctx.fillStyle = `rgba(235,255,200,${0.85 * blink})`;
-      ctx.beginPath();
-      ctx.arc(pr2.x, gy, Math.max(0.8, 0.0022 * h), 0, TAU);
-      ctx.fill();
-    }
-    ctx.restore();
+    // 萤火虫不在这里画 —— 它们要飞在桥面上空、压住桥面与怪，
+    // 所以统一挪到 `_drawFireflies()`（draw 里排在实体之后）。
     // 贴地雾：两层从地平线下压的淡紫/淡青薄雾
     ctx.save();
     const fogH = Math.min(h - horizon, 260);
@@ -1367,6 +1417,46 @@ export class Renderer {
       fg.addColorStop(1, `rgba(${tint},0)`);
       ctx.fillStyle = fg;
       ctx.fillRect(0, fy, w, fogH * 0.7);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 【用户 2026-12-07】第四关的萤火虫。
+   * 位置在 `_drawFantasyBanks` 里一次性生成（两岸 + 桥面上空两拨），这里只负责画：
+   *   · 慢漂：横向正弦摆、纵深余弦游，绝不走直线；
+   *   · 呼吸式明灭：sin 的三次方 → 亮起来很快、暗下去很久，像真的虫子；
+   *   · 暖黄绿光晕 + 白芯，加色叠加，压住桥面但不挡人（光晕最大 9px）。
+   * 画在实体之后、蝴蝶之前：它们是"空气里"的，不是贴在地上的。
+   */
+  _drawFireflies(ctx) {
+    const list = this._fireflies;
+    if (!list || !list.length) return;
+    const cam = this.cam;
+    const t = this.time;
+    const h = this.h;
+    const horizon = cam.horizonY;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const f of list) {
+      const fx = f.x + Math.sin(t * f.speed * 0.55 + f.phase) * (f.road ? 0.22 : 0.12);
+      const fz = f.z + Math.cos(t * f.speed * 0.42 + f.phase * 2) * (f.road ? 0.9 : 0.5);
+      const p = cam.project(fx, fz);
+      if (!(p.s > 0)) continue;
+      const bobbing = Math.sin(t * 1.25 + f.phase * 3) * (f.road ? 0.012 : 0.004) * p.s;
+      const y = p.y - f.hgt * p.s + bobbing;
+      if (y < horizon - 6 || y > h + 8) continue;
+      // 呼吸：pow(...,3) 让"亮"只占一小段，其余时间半暗 —— 一屏虫子才不会同时全亮。
+      // 下限抬到 0.22：全暗的时候也得看得出"这里有一只"，不然就是偶尔闪一下的噪点。
+      const ph = t * 0.62 + f.phase;
+      const blink = 0.22 + 0.78 * Math.pow(Math.max(0, Math.sin(ph)), 3);
+      const R = Math.max(3.4, 0.0092 * h) * (f.road ? 1.16 : 1);
+      this._drawGlow(p.x, y, R, '#a6f25a', 0.62 * blink);
+      // 芯：白里带一点黄绿，亮度跟着呼吸走
+      ctx.fillStyle = `rgba(240,255,186,${(0.92 * blink).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(p.x, y, Math.max(0.9, R * 0.20), 0, TAU);
+      ctx.fill();
     }
     ctx.restore();
   }
@@ -1399,29 +1489,85 @@ export class Renderer {
     ctx.fillStyle = g;
     ctx.fill();
 
-    // 疯狂草坪（第三关）：桥面是草皮 —— 铺一层深浅交替的横条纹，
-    // 一眼就是"草坪"而不是柏油/木板（PvZ 的草坪就是条纹的）
+    // 疯狂草坪（第三关）：桥面是草皮 —— 铺一张 5 列 × N 行的**棋盘格**，
+    // 相邻格深浅交替（用户 2026-12-07："模仿植物大战僵尸里深浅不一的草皮"）。
+    // 上一版是横向条纹 + 两个几乎同色的绿（#5aa63c / #69b747）叠 0.5 透明，
+    // 结果整条桥读成一块纯绿；现在四档绿 + 极淡格线，深浅一眼能看出来。
     if (T.lawn) {
       const L = T.lawn;
-      let k = 0;
-      for (let z = zN; z < 110; z += 1.6, k++) {
-        if (k % 2) continue;
+      const cells = [L.cellA, L.cellC, L.cellB, L.cellD];
+      const NCOL = 5; // 跟 PvZ 的五条草坪一样分五列
+      const cellW = (2 * RH) / NCOL;
+      const rowH = 1.8;
+      const zEnd = 130;
+      let row = 0;
+      for (let z = zN; z < zEnd; z += rowH, row++) {
+        const z1 = z + rowH;
+        for (let c = 0; c < NCOL; c++) {
+          const xa = -RH + c * cellW;
+          const xb = xa + cellW;
+          // 相邻格往外撑一丝，免得抗锯齿在格线上留出深色缝
+          const a2 = cam.project(xa - 0.002, z - 0.01);
+          const b2 = cam.project(xb + 0.002, z - 0.01);
+          const c2 = cam.project(xb + 0.002, z1 + 0.01);
+          const d2 = cam.project(xa - 0.002, z1 + 0.01);
+          if (a2.y - d2.y < 0.05) continue;
+          // 棋盘格的底色 = (行 + 列) 的奇偶；再按格子哈希在亮/暗两档里挑，
+          // 让"同一个亮格"也有深浅差别（PvZ 的草皮就是这样一格一格不一样）
+          const light = (row + c) % 2 === 0;
+          const hsh = ((row * 73856093) ^ (c * 19349663)) >>> 0;
+          const idx = light ? (hsh % 5 === 0 ? 1 : 0) : (hsh % 6 === 0 ? 3 : 2);
+          ctx.beginPath();
+          ctx.moveTo(a2.x, a2.y + 4);
+          ctx.lineTo(b2.x, b2.y + 4);
+          ctx.lineTo(c2.x, c2.y);
+          ctx.lineTo(d2.x, d2.y);
+          ctx.closePath();
+          ctx.fillStyle = cells[idx];
+          ctx.fill();
+        }
+      }
+      // 格线：横缝（一行一条）+ 纵缝（一列一条）。都很淡，只负责把棋盘"读"出来
+      ctx.fillStyle = L.cellSeam;
+      for (let z = zN; z < zEnd; z += rowH) {
         const a2 = cam.project(-RH, z);
         const b2 = cam.project(RH, z);
-        const c2 = cam.project(RH, z + 1.6);
-        const d2 = cam.project(-RH, z + 1.6);
-        if (a2.y - d2.y < 0.1) continue;
+        const c2 = cam.project(RH, z + 0.05);
+        const d2 = cam.project(-RH, z + 0.05);
+        if (a2.y - d2.y < 0.12) continue;
         ctx.beginPath();
-        ctx.moveTo(a2.x, a2.y + 4);
-        ctx.lineTo(b2.x, b2.y + 4);
+        ctx.moveTo(a2.x, a2.y);
+        ctx.lineTo(b2.x, b2.y);
         ctx.lineTo(c2.x, c2.y);
         ctx.lineTo(d2.x, d2.y);
         ctx.closePath();
-        ctx.fillStyle = k % 4 === 0 ? L.stripeA : L.stripeB;
-        ctx.globalAlpha = 0.5;
         ctx.fill();
-        ctx.globalAlpha = 1;
       }
+      ctx.strokeStyle = L.cellSeam;
+      for (let c = 1; c < NCOL; c++) {
+        const x = -RH + c * cellW;
+        const a2 = cam.project(x, zN);
+        const b2 = cam.project(x, Math.min(zEnd, 60));
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(a2.x, a2.y + 2);
+        ctx.lineTo(b2.x, b2.y);
+        ctx.stroke();
+      }
+      // 中间那条被踩秃的亮带（代替公路虚线：草坪上画白虚线太出戏，
+      // 但"往前跑"的速度感还是需要一条中线撑着）
+      const ma = cam.project(-RH * 0.17, zN);
+      const mb = cam.project(RH * 0.17, zN);
+      const mc = cam.project(RH * 0.11, Math.min(zEnd, 90));
+      const md = cam.project(-RH * 0.11, Math.min(zEnd, 90));
+      ctx.beginPath();
+      ctx.moveTo(ma.x, ma.y + 4);
+      ctx.lineTo(mb.x, mb.y + 4);
+      ctx.lineTo(mc.x, mc.y);
+      ctx.lineTo(md.x, md.y);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(214,255,160,0.10)';
+      ctx.fill();
     }
 
     // ---- 【用户 m08343】第四关：古典奇幻的石砌桥面 ----
@@ -1508,8 +1654,8 @@ export class Renderer {
       ctx.fill();
     }
 
-    // 伸缩缝（给纵深提供参照物）；石桥用排缝代替，这里跳过
-    if (!fDeck) {
+    // 伸缩缝（给纵深提供参照物）；石桥用排缝代替，草坪用棋盘格线代替，这里都跳过
+    if (!fDeck && !T.lawn) {
       ctx.fillStyle = T.seam;
       for (let z = zN + 1.2; z < 96; z += 2.2) {
         const a = cam.project(-RH, z);
@@ -1527,8 +1673,8 @@ export class Renderer {
       }
     }
 
-    // 中央虚线（石桥不画公路标线）
-    if (!fDeck) {
+    // 中央虚线（石桥不画公路标线；草坪也不画 —— 草地上的白虚线一眼就是公路）
+    if (!fDeck && !T.lawn) {
       ctx.fillStyle = T.dash;
       for (let z = zN + 1.4; z < 92; z += 3.1) {
         const z2 = z + 1.55;
@@ -2538,7 +2684,9 @@ export class Renderer {
     const r = Math.max(0.5, p.size * pr.s);
     const a = clamp(p.life / 0.5, 0, 1);
     if (p.add) {
-      this._drawGlow(pr.x, y, r * 3.2, p.color, a * 0.75);
+      // 【用户 2026-12-07】粒子光晕收一档（3.2 → 2.6、0.75 → 0.62）：
+      // 一屏几十个 15px 的加法光斑叠在桥面上，就成了"糊住视线的那层雾"。
+      this._drawGlow(pr.x, y, r * 2.6, p.color, a * 0.62);
     } else {
       ctx.globalAlpha = a;
       ctx.fillStyle = p.color;
@@ -2605,6 +2753,11 @@ export class Renderer {
   }
 
   _drawBullet(ctx, game, b) {
+    // 【用户 2026-12-07】精灵祝福的蝴蝶弹道：不论当前英雄是谁，这一条都画成蝴蝶。
+    if (b.lane === 'fairy') {
+      this._drawFairyLaneShot(ctx, game, b);
+      return;
+    }
     // 【用户 m12944】勇者 / 花仙子四关都能用：选了谁，子弹就是谁的样式
     // （勇者金色月牙剑气 / 花仙子粉色蝴蝶），「默认」才看关卡皮肤。
     if (game.heroId === 'knight' || game.heroId === 'fairy') {
@@ -2641,19 +2794,131 @@ export class Renderer {
       this._drawGlow(tx, ty, trailR * (1.4 - t * 0.5), glowC, (1 - t) * 0.5);
     }
 
-    this._drawGlow(p.x, p.y, r * 2.6, glowC, 0.95);
-    ctx.fillStyle = b.crit ? '#fff6d8' : coreC;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, r * 0.55, 0, TAU);
-    ctx.fill();
-    // 带属性的那颗再加一圈同色硬边：远处一串子弹里，冰蓝/火红一眼能认出来
-    if (laneTint) {
+    // 高档那几种形状自身面积大，光晕再拉满就糊成一团白（贴脸那颗尤其明显），压到 0.78
+    const glowA = (tier.shape || 'orb') === 'orb' ? 0.95 : 0.78;
+    this._drawGlow(p.x, p.y, r * 2.6, glowC, glowA);
+    // 【用户 2026-12-07】高档子弹换个造型，不只换颜色 —— 一路升到"湮灭弹"时
+    // 屏幕上应该是四种形状在飞（圆 / 菱形 / 星芒 / 光环），而不是一颗变色球。
+    this._shotCore(ctx, p.x, p.y, r, tier, b, coreC, glowC, laneTint);
+    // 带属性的那颗再加一圈同色硬边：远处一串子弹里，冰蓝/火红一眼能认出来。
+    // （nova 自带光环、star 自带星芒，再套一圈就糊成一团，只给圆弹和菱形补）
+    const shape = tier.shape || 'orb';
+    if (laneTint && shape !== 'nova' && shape !== 'star') {
       ctx.strokeStyle = laneTint.color;
       ctx.lineWidth = Math.max(0.8, r * 0.3);
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 0.92, 0, TAU);
       ctx.stroke();
     }
+  }
+
+  /**
+   * 精灵祝福的"蝴蝶弹道"（用户 2026-12-07）。
+   * 复用环境蝴蝶的 _butterfly：粉色两对翅膀 + 扇动，外面套一圈粉色拖尾。
+   * 不管当前是勇者、花仙子还是默认主角，这一条都长这样 —— 玩家一眼看得出
+   * "这是奖励给的那条额外弹道"，而不是普通子弹换了个颜色。
+   */
+  _drawFairyLaneShot(ctx, game, b) {
+    const cam = this.cam;
+    const p = cam.project(b.x, b.z);
+    const tier = WEAPON_TIERS[game.weapon.tierIdx];
+    const r = Math.max(1.2, CFG.weapon.bulletRadius * tier.radiusMul * p.s);
+    const back = cam.project(b.x, Math.max(game.player.z, b.z - 0.55 * tier.trail));
+    for (let i = 1; i <= 4; i++) {
+      const k = i / 4;
+      const tx = p.x + (back.x - p.x) * k;
+      const ty = p.y + (back.y - p.y) * k;
+      this._drawGlow(tx, ty, r * (1.7 - k), i % 2 ? '#ff9ed4' : '#ffd6ec', (1 - k) * 0.5);
+    }
+    this._drawGlow(p.x, p.y, r * 2.8, '#ff7dd0', 0.62);
+    // 扇翅频率比环境蝴蝶快一档：它是"子弹"，要读得出速度
+    const flap = 0.20 + 0.80 * Math.abs(Math.sin(this.time * 11 + b.seed));
+    this._butterfly(ctx, p.x, p.y, Math.max(2.4, r * 1.18), flap,
+      b.crit ? '#fff0f8' : '#ffd6ea', 1);
+  }
+
+  /** 子弹的"芯"：按武器档位的 shape 画（orb / shard / star / nova）。 */
+  _shotCore(ctx, x, y, r, tier, b, coreC, glowC, laneTint) {
+    const shape = tier.shape || 'orb';
+    const t = this.time;
+    const fill = b.crit ? '#fff6d8' : coreC;
+    if (shape === 'shard') {
+      // 裂空弹：竖长的菱形（尖朝前，飞出去像一片碎玻璃）
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(Math.sin(t * 3.4 + b.seed) * 0.16);
+      ctx.beginPath();
+      ctx.moveTo(0, -r * 1.30);
+      ctx.lineTo(r * 0.62, 0);
+      ctx.lineTo(0, r * 0.95);
+      ctx.lineTo(-r * 0.62, 0);
+      ctx.closePath();
+      const g = ctx.createLinearGradient(0, -r * 1.30, 0, r * 0.95);
+      g.addColorStop(0, '#ffffff');
+      g.addColorStop(0.45, fill);
+      g.addColorStop(1, laneTint ? laneTint.color : glowC);
+      ctx.fillStyle = g;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = Math.max(0.5, r * 0.16);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (shape === 'star') {
+      // 星陨弹：四角星芒（两个细长的十字三角叠起来，慢慢自转）
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(t * 2.2 + b.seed);
+      const R1 = r * 1.42;
+      const R2 = r * 0.36;
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU - Math.PI / 2;
+        const rr = i % 2 ? R2 : R1;
+        if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      ctx.closePath();
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.34, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    if (shape === 'nova') {
+      // 湮灭弹：一圈光环 + 中间一点白芯（像一颗被压扁的小太阳）
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = Math.max(0.8, r * 0.26);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.86, 0, TAU);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = Math.max(0.5, r * 0.11);
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 1.08, 0, TAU);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.36, 0, TAU);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+    // orb：原来的圆芯 + 高光点
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.arc(x, y, r * 0.55, 0, TAU);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.arc(x - r * 0.16, y - r * 0.18, r * 0.20, 0, TAU);
+    ctx.fill();
   }
 
   /**
@@ -4303,61 +4568,61 @@ export class Renderer {
    * 【用户 m09695】"周围时不时飞出几只蝴蝶"。
    * 纯程序化：零素材、零加载、零状态 —— 全部由 this.time 推出来，停帧/回放都稳。
    *
-   * 这一版的数字是**三次反馈收敛出来的**，别再单独调其中一个：
+   * 这一版的数字是多次反馈收敛出来的，别再单独调其中一个：
    *   ① m09695 3 只、周期 11~16s、z 写死 10~19 —— 大半时间在周期外，读成"边上一个白点"；
    *   ② 2026-11-24 早先"不明显" → 加到 24 只、0.030/p.s、封顶 13px、暖金混色；
-   *   ③ 【用户 2026-11-24】"太大太多了，而且这个蝴蝶效果和花仙子不搭"。
-   *
-   * 所以现在：**10 只**、尺寸不超过 6.2px、整体压暗到 0.3~0.6 透明度、只留粉白两色、
-   * 光晕砍半。蝴蝶是花仙子身边的"活气"，不是撒在屏幕上的彩纸 ——
-   * 远看应该像几片被光打亮的粉色薄片，凑近才认得出翅膀。
+   *   ③ 【用户 2026-11-24】"太大太多了，而且这个蝴蝶效果和花仙子不搭" → 压到 10 只、6.2px；
+   *   ④ 【用户 2026-12-07】"蝴蝶是围绕花仙子飞" —— 上一版是撒在整条桥上的稳定伪随机点，
+   *      远看像桥面上飘的粉色纸屑，跟"她的蝴蝶"没关系。现在改成**以她为圆心的椭圆轨道**：
+   *      每只自己一个角速度（6~11 秒一圈）、自己的轨道半径（0.46~0.80 个身高）、
+   *      自己的飞行高度（腰 ~ 头顶），绕着她转。分前后两趟画（见 draw 里的两次调用），
+   *      绕到身后那几只被她挡住，才有"围着她飞"的立体感。
    */
-  _drawButterflies(ctx, game) {
+  _drawButterflies(ctx, game, layer = 'all') {
     // 【用户 m10372】"蝴蝶是和花仙子绑定的，换英雄了就没有"
     // 【用户 m11011】补一条：光是"选了花仙子"不够，**必须她真在场上**。
     // 【用户 m13500】花仙子现在四关都能出场，所以只看"她是不是当前主角"，不再限定第四关。
     if (!game || game.heroId !== 'fairy') return;
+    const pl = game.player;
+    if (!pl) return;
     const cam = this.cam;
+    if (!cam) return;
     const t = this.time;
-    // 24 → 10：密度减半以上，画面才回到"她在哪，蝴蝶就在哪"的从属关系
-    const N = 10;
+    const N = (CFG.fx && CFG.fx.butterflies) || 9;
+    // 轨道圆心 = 她本人（脚底），半径按她的屏幕身高算 —— 换屏幕、换深度都成立
+    const anchor = cam.project(pl.x, pl.z);
+    const H = Math.max(6, CFG.hero.size * anchor.s);
     for (let i = 0; i < N; i++) {
-      // 稳定伪随机：同一只每一帧都在同一片区域，不抖、不乱跳
+      // 稳定伪随机：同一只永远走自己那条轨道，不抖、不乱跳
       const h1 = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
       const h2 = Math.abs(Math.sin(i * 78.233) * 12543.123) % 1;
       const h3 = Math.abs(Math.sin(i * 39.425) * 9821.77) % 1;
 
-      // z：10.5 → 30.5，近密远疏（pow 把多数放在中近景，远景只留几只做深度）
-      const zBase = 10.5 + Math.pow(h1, 0.86) * 20;
-      const z = zBase + Math.sin(t * 0.33 + i * 1.7) * 0.8;
-      // x：桥面半宽约 0.5；每只在自己的小范围里来回，幅度 0.14~0.30
-      const xAmp = 0.14 + h2 * 0.16;
-      const xPhase = h3 * TAU;
-      const x = Math.sin(t * (0.45 + h2 * 0.35) + xPhase) * xAmp + (h2 - 0.5) * 0.5;
+      // 角速度 0.55~1.00 rad/s（一圈 6.3~11.4 秒），同向绕行 —— 反向会读成"乱飞"
+      const ang = t * (0.55 + h1 * 0.45) + (i / N) * TAU;
+      const depth = Math.sin(ang); // -1 转到身后 → +1 转到身前
+      // 前后分趟：身后那半圈先画（会被她挡住），身前那半圈后画
+      if (layer === 'back' && depth >= 0) continue;
+      if (layer === 'front' && depth < 0) continue;
 
-      const p = cam.project(x, z);
-      if (!(p.s > 0) || p.y > this.h + 20 || p.y < -60) continue;
+      const rx = H * (0.46 + h2 * 0.34); // 横向半径：横向大、纵向压扁（鸟瞰视角）
+      const x = anchor.x + Math.cos(ang) * rx
+        + Math.sin(t * 3.1 + i * 1.9) * H * 0.020; // 翅膀带出来的一点碎晃
+      // 高度：腰 ~ 头顶（0.40~0.98 H），各自不同，再加两个不同频率的上下浮
+      const hgt = H * (0.40 + h3 * 0.58)
+        + Math.sin(t * 1.35 + i * 1.3) * H * 0.040
+        + Math.sin(t * 2.9 + i * 2.7) * H * 0.018;
+      const y = anchor.y - hgt + depth * H * 0.11;
 
-      // 高度：0.10~0.42 世界单位（有的贴地掠，有的在半空），再加一点上下起伏 ——
-      // 蝴蝶是"飘"的，轨迹纯正弦会像挂在绳子上。
-      const hgt = 0.10 + h3 * 0.32 + Math.sin(t * 0.9 + i * 1.3) * 0.03
-        + Math.sin(t * 2.15 + i * 2.7) * 0.018;
-      const y = p.y - hgt * p.s;
-
-      // 尺寸：投影缩放 + 封顶。0.0175 / 下限 2.4px / 上限 6.2px ——
-      // 上一版 0.030 与 13px 的上限，最近那只读作"贴在镜头上的贴纸"。
-      const r = Math.min(6.2, Math.max(2.4, 0.0175 * p.s));
-
-      // 距离雾：越远越淡；下限 0.34，远处那只可以虚，但不能消失。
-      const fog = clamp(1 - (z - 12) / 24, 0.34, 1);
-      // 桥头/桥尾淡出：别在画面边缘"啪"地出现
-      const edge = clamp(Math.min(p.x + 40, this.w + 40 - p.x) / 70, 0, 1);
-
+      if (x < -30 || x > this.w + 30) continue;
+      // 尺寸：按她的身高给（0.030H），近侧略大；下限 2.2px / 上限 5.6px
+      const r = clamp(H * 0.030 * (0.86 + depth * 0.22), 2.2, 5.6);
       const flap = 0.14 + 0.86 * Math.abs(Math.sin(t * (6.2 + h1 * 2.6) + i * 2.3));
       // 花仙子的配色只有粉与白（暖金是勇者的颜色，混进来会像彩灯）：
       //   #ffd6ea 粉 · #ffe6f2 浅粉 · #ffc4dd 深一档的粉
       const col = i % 3 === 0 ? '#ffd6ea' : (i % 3 === 1 ? '#ffe6f2' : '#ffc4dd');
-      this._butterfly(ctx, p.x, y, r, flap, col, (0.30 + 0.30 * fog) * edge);
+      // 身前 0.64、身后 0.34：绕到背后那几只自然虚下去，不会糊在她背上
+      this._butterfly(ctx, x, y, r, flap, col, 0.34 + 0.30 * (depth + 1) / 2);
     }
   }
 
@@ -7028,6 +7293,273 @@ export class Renderer {
   //  玩家头顶那块会亮起来，提前告诉他"你现在吃的是这个"。
   // ---------------------------------------------------------
 
+  /**
+   * 奖励门的图标（用户 2026-12-07："样式和颜色要搭配效果或名字"）。
+   * 全部现场矢量绘制：剑=伤害、闪电=射速、箭=穿透、三竖线=弹道、星=暴击、
+   * 火=燃烧/炎火、风=弹速、盾=生命、十字=回血、水雷、海浪=洋流、鱼雷、
+   * 雪花=寒冰、太阳=阳光、樱桃、月牙=剑气、螺旋角=独角兽、蝴蝶=精灵祝福。
+   */
+  _gateIcon(ctx, id, x, y, r, col, active) {
+    if (!id || !(r > 0)) return;
+    const a = active ? 1 : 0.72;
+    ctx.save();
+    ctx.translate(x, y);
+
+    // 底座：一圈同色淡光 + 细环，让图标从面板上"浮"起来
+    ctx.globalAlpha = a * 0.18;
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.32, 0, TAU);
+    ctx.fill();
+    ctx.globalAlpha = a;
+    ctx.strokeStyle = rgba(col, 0.8);
+    ctx.lineWidth = Math.max(1, r * 0.10);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.32, 0, TAU);
+    ctx.stroke();
+
+    // 以下按 r = 1 画
+    ctx.scale(r, r);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 0.15;
+    ctx.strokeStyle = '#fff8ea';
+    ctx.fillStyle = col;
+
+    const poly = (pts, close = true) => {
+      ctx.beginPath();
+      pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+      if (close) ctx.closePath();
+    };
+
+    if (id === 'blade') {
+      // 剑：斜向刀身 + 护手 + 柄
+      ctx.save();
+      ctx.rotate(-Math.PI / 4);
+      poly([[-0.13, 0.95], [0.13, 0.95], [0.13, -0.55], [0, -0.95], [-0.13, -0.55]]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-0.42, 0.42);
+      ctx.lineTo(0.42, 0.42);
+      ctx.stroke();
+      ctx.restore();
+    } else if (id === 'bolt') {
+      poly([[-0.12, -1], [0.62, -0.18], [0.18, -0.18], [0.38, 1], [-0.58, 0.02], [-0.10, 0.02]]);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'arrow') {
+      ctx.beginPath();
+      ctx.moveTo(0, 0.95);
+      ctx.lineTo(0, -0.72);
+      ctx.stroke();
+      poly([[0, -1], [0.46, -0.42], [-0.46, -0.42]]);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'triple') {
+      for (const dx of [-0.44, 0, 0.44]) {
+        ctx.beginPath();
+        ctx.moveTo(dx, 0.85);
+        ctx.lineTo(dx, -0.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(dx, -0.9, 0.13, 0, TAU);
+        ctx.fill();
+      }
+    } else if (id === 'star') {
+      poly([[0, -1], [0.24, -0.24], [1, 0], [0.24, 0.24], [0, 1], [-0.24, 0.24], [-1, 0], [-0.24, -0.24]]);
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'flame') {
+      ctx.beginPath();
+      ctx.moveTo(0, 0.95);
+      ctx.bezierCurveTo(-0.9, 0.35, -0.55, -0.35, -0.05, -0.32);
+      ctx.bezierCurveTo(-0.25, -0.78, 0.15, -0.98, 0.28, -0.45);
+      ctx.bezierCurveTo(0.88, 0.05, 0.7, 0.65, 0, 0.95);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'wind') {
+      for (let i = 0; i < 3; i++) {
+        const yy = -0.55 + i * 0.52;
+        ctx.beginPath();
+        ctx.moveTo(-0.9, yy);
+        ctx.quadraticCurveTo(0.1, yy - 0.28, 0.85, yy);
+        ctx.stroke();
+      }
+    } else if (id === 'shield') {
+      ctx.beginPath();
+      ctx.moveTo(0, -0.95);
+      ctx.lineTo(0.78, -0.58);
+      ctx.quadraticCurveTo(0.72, 0.5, 0, 0.95);
+      ctx.quadraticCurveTo(-0.72, 0.5, -0.78, -0.58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'cross') {
+      ctx.fillRect(-0.2, -0.8, 0.4, 1.6);
+      ctx.fillRect(-0.8, -0.2, 1.6, 0.4);
+      ctx.strokeRect(-0.2, -0.8, 0.4, 1.6);
+      ctx.strokeRect(-0.8, -0.2, 1.6, 0.4);
+    } else if (id === 'mine') {
+      // 水雷：圆球 + 八根三角尖刺（和"太阳"的细射线区分开）
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * TAU;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        ctx.beginPath();
+        ctx.moveTo(ca * 0.40 - sa * 0.16, sa * 0.40 + ca * 0.16);
+        ctx.lineTo(ca * 0.96, sa * 0.96);
+        ctx.lineTo(ca * 0.40 + sa * 0.16, sa * 0.40 - ca * 0.16);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.48, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff8ea';
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.15, 0, TAU);
+      ctx.fill();
+    } else if (id === 'wave') {
+      for (let i = 0; i < 2; i++) {
+        const yy = -0.3 + i * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(-0.95, yy);
+        ctx.bezierCurveTo(-0.5, yy - 0.42, -0.1, yy + 0.42, 0.35, yy);
+        ctx.bezierCurveTo(0.6, yy - 0.24, 0.78, yy - 0.06, 0.95, yy + 0.04);
+        ctx.stroke();
+      }
+    } else if (id === 'torpedo') {
+      ctx.save();
+      ctx.rotate(-Math.PI / 4);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 0.38, 0.9, 0, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-0.38, 0.52);
+      ctx.lineTo(-0.78, 0.82);
+      ctx.lineTo(-0.38, 0.92);
+      ctx.closePath();
+      ctx.moveTo(0.38, 0.52);
+      ctx.lineTo(0.78, 0.82);
+      ctx.lineTo(0.38, 0.92);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (id === 'snow') {
+      for (let i = 0; i < 3; i++) {
+        ctx.save();
+        ctx.rotate((i / 3) * Math.PI);
+        ctx.beginPath();
+        ctx.moveTo(0, -0.92);
+        ctx.lineTo(0, 0.92);
+        ctx.stroke();
+        ctx.restore();
+      }
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * TAU;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * 0.52, Math.sin(ang) * 0.52);
+        ctx.lineTo(Math.cos(ang) * 0.72, Math.sin(ang) * 0.72);
+        ctx.stroke();
+      }
+    } else if (id === 'sun') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.42, 0, TAU);
+      ctx.fill();
+      ctx.stroke();
+      for (let i = 0; i < 8; i++) {
+        ctx.save();
+        ctx.rotate((i / 8) * TAU);
+        ctx.beginPath();
+        ctx.moveTo(0, -0.62);
+        ctx.lineTo(0, -0.95);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (id === 'cherry') {
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.arc(sx * 0.4, 0.35, 0.38, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-0.4, 0.05);
+      ctx.quadraticCurveTo(-0.1, -0.75, 0.05, -0.9);
+      ctx.moveTo(0.4, 0.05);
+      ctx.quadraticCurveTo(0.2, -0.55, 0.05, -0.9);
+      ctx.stroke();
+    } else if (id === 'slash') {
+      ctx.beginPath();
+      ctx.arc(0, 0, 0.78, -1.15, 1.15);
+      ctx.arc(0.5, 0, 0.62, 1.0, -1.0, true);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else if (id === 'horn') {
+      // 独角兽的角：一支斜插的螺旋尖角。小尺寸下比"马头"更容易认。
+      ctx.save();
+      ctx.rotate(-0.42);
+      poly([[-0.20, 0.95], [0.20, 0.95], [0.03, -1.0]]);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(90,60,10,0.55)';
+      ctx.lineWidth = 0.10;
+      for (let i = 0; i < 4; i++) {
+        const yy = 0.62 - i * 0.40;
+        const w = 0.18 * (yy + 1) / 1.95; // 越靠近角尖越窄
+        ctx.beginPath();
+        ctx.moveTo(-w, yy + 0.09);
+        ctx.lineTo(w, yy - 0.09);
+        ctx.stroke();
+      }
+      ctx.restore();
+      // 角尖一点星芒
+      ctx.fillStyle = '#fff8ea';
+      poly([[0, -1.02], [0.10, -0.84], [0, -0.72], [-0.10, -0.84]]);
+      ctx.fill();
+    } else if (id === 'butterfly') {
+      // 两对翅膀 + 深色身体 + 触角。翅膀之间留空隙，小尺寸才读得出"蝶"。
+      ctx.lineWidth = 0.09;
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(sx * 0.52, -0.36, 0.40, 0.27, sx * -0.30, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.globalAlpha = a * 0.85;
+        ctx.beginPath();
+        ctx.ellipse(sx * 0.36, 0.36, 0.26, 0.20, sx * 0.70, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.globalAlpha = a;
+      }
+      ctx.fillStyle = 'rgba(56,38,52,0.95)';
+      ctx.beginPath();
+      ctx.ellipse(0, 0.02, 0.10, 0.64, 0, 0, TAU);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56,38,52,0.85)';
+      ctx.lineWidth = 0.06;
+      for (const sx of [-1, 1]) {
+        ctx.beginPath();
+        ctx.moveTo(sx * 0.04, -0.56);
+        ctx.quadraticCurveTo(sx * 0.30, -0.86, sx * 0.42, -0.98);
+        ctx.stroke();
+      }
+    } else {
+      // 兜底：一颗同色宝石，永远不空着
+      poly([[0, -0.9], [0.7, 0], [0, 0.9], [-0.7, 0]]);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   _drawGates(ctx, game, g) {
     const T = CFG.theme;
     const ocean = CFG.level.skin === 'ocean';
@@ -7044,9 +7576,16 @@ export class Renderer {
       const u = side < 0 ? g.left : g.right;
       if (!u) continue;
       const cx = p.x + side * pwPx;
-      const col = TAG_COLOR[u.tag] || '#ffd166';
+      // 【用户 2026-12-07】每块奖励门有自己的颜色（config 里逐条写的 color），
+      // 同 tag 的两条也会不一样 —— 隔着半屏就能认出"这块是攻速还是暴击"。
+      const col = u.color || TAG_COLOR[u.tag] || '#ffd166';
       const active = (side < 0) === overLeft;
       const top = p.y - ph;
+      // 边框按 tag 换"样式"：生存=双线、射速/机动=虚线、特效=外发光、其它=实线。
+      // 颜色 + 图形 + 边框三种线索叠在一起，不靠读字也能分辨。
+      const frame = u.tag === '生存' ? 'double'
+        : (u.tag === '射速' || u.tag === '机动') ? 'dash'
+          : u.tag === '特效' ? 'glow' : 'solid';
 
       // 落在桥面上的光斑
       ctx.fillStyle = active ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,0,0.28)';
@@ -7074,27 +7613,26 @@ export class Renderer {
       ctx.fill();
       ctx.strokeStyle = rgba(col, active ? 0.95 : 0.5);
       ctx.lineWidth = Math.max(1.2, ph * 0.022);
+      if (frame === 'dash') ctx.setLineDash([ph * 0.07, ph * 0.045]);
+      if (frame === 'glow') {
+        ctx.save();
+        ctx.shadowColor = rgba(col, 0.85);
+        ctx.shadowBlur = ph * 0.10;
+      }
       ctx.stroke();
+      if (frame === 'glow') ctx.restore();
+      ctx.setLineDash([]);
+      if (frame === 'double') {
+        roundRect(ctx, cx - pwPx + pad * 1.5, top + ph * 0.035, pwPx * 2 - pad * 3, ph * 0.93, ph * 0.075);
+        ctx.strokeStyle = rgba(col, active ? 0.7 : 0.34);
+        ctx.lineWidth = Math.max(1, ph * 0.012);
+        ctx.stroke();
+      }
 
-      // 海洋元素的奖励墙（用户 m01451）：面板上挂一条小鱼 + 冒几颗气泡
+      // 海洋元素（用户 m01451）：保留三颗上浮的气泡。
+      // 原来那条小鱼正好压在"空袭伤害 / 水雷"的说明字上；现在每块门都有自己的
+      // 图标（鱼雷 / 水雷 / 海浪…），小鱼的位置让给图标，只留气泡做水的味道。
       if (ocean) {
-        const fs = ph * 0.16;
-        const fx = cx + (side < 0 ? -pwPx * 0.62 : pwPx * 0.62);
-        const fy = top + ph * 0.16;
-        ctx.fillStyle = rgba('#7df9ff', active ? 0.95 : 0.6);
-        ctx.beginPath();
-        ctx.ellipse(fx, fy, fs, fs * 0.55, 0, 0, TAU);
-        ctx.fill();
-        ctx.beginPath();
-        ctx.moveTo(fx - side * fs, fy);
-        ctx.lineTo(fx - side * fs * 2, fy - fs * 0.5);
-        ctx.lineTo(fx - side * fs * 2, fy + fs * 0.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#0a2a38';
-        ctx.beginPath();
-        ctx.arc(fx + side * fs * 0.45, fy - fs * 0.1, Math.max(0.8, fs * 0.14), 0, TAU);
-        ctx.fill();
         ctx.strokeStyle = rgba('#ffffff', active ? 0.7 : 0.4);
         ctx.lineWidth = 1;
         for (let i = 0; i < 3; i++) {
@@ -7109,6 +7647,25 @@ export class Renderer {
       ctx.strokeStyle = rgba(col, 0.28);
       ctx.lineWidth = 1;
       ctx.stroke();
+
+      // 左上角：这条奖励自己的图标（剑 / 闪电 / 雪花 / 蝴蝶…），
+      // 由 _gateIcon 现场画，不依赖任何图片资源。
+      this._gateIcon(ctx, u.icon, cx - pwPx * 0.60, top + ph * 0.18, ph * 0.082, col, active);
+      // 右上角：类别小字（伤害 / 射速 / 弹道 / 特效 / 生存）。
+      // 放在最上沿一条，避开大数字的上升部；下面再压一道暗底保证可读。
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      const tagFs = Math.max(8, Math.round(ph * 0.095));
+      const tagX = cx + pwPx * 0.56;
+      const tagY = top + ph * 0.105;
+      ctx.font = `800 ${tagFs}px ${FONT}`;
+      const tagW = ctx.measureText(u.tag).width;
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      roundRect(ctx, tagX - tagW - tagFs * 0.35, tagY - tagFs * 0.72, tagW + tagFs * 0.7, tagFs * 1.44, tagFs * 0.4);
+      ctx.fill();
+      ctx.fillStyle = rgba(col, active ? 1 : 0.8);
+      ctx.fillText(u.tag, tagX, tagY);
+      ctx.textAlign = 'center';
 
       // 【用户 m07770】异世界的门卡：顶上一颗会发光的晶体宝石 + 两侧刻符，
       // 让奖励门看着像"石板上挂着的护符"，而不是一张弹窗卡片。
@@ -7174,20 +7731,30 @@ export class Renderer {
         ctx.fill();
       }
 
-      // 字号跟着面板高度走，保证小屏也读得清
-      const bigSize = Math.max(11, Math.round(ph * 0.40));
-      const opSize = Math.max(10, Math.round(ph * 0.30));
+      // 字号跟着面板高度走，保证小屏也读得清。
+      // 但"寒冰 / 炎火"这种两个汉字的 amt 在窄面板上会顶出卡片 ——
+      // 按实际测量宽度自动缩，最多缩到 60%，别让字压到边框上。
+      const label = `${u.amt}`;
+      let bigSize = Math.max(11, Math.round(ph * 0.34));
+      let opSize = Math.max(10, Math.round(ph * 0.255));
+      let amtW = 0;
+      let opW = 0;
+      const maxBigW = pwPx * 1.62;
+      for (;;) {
+        ctx.font = `800 ${bigSize}px ${FONT}`;
+        amtW = ctx.measureText(label).width;
+        ctx.font = `800 ${opSize}px ${FONT}`;
+        opW = ctx.measureText(u.op).width;
+        if (opW + amtW <= maxBigW || bigSize <= 11) break;
+        bigSize = Math.max(11, bigSize - 2);
+        opSize = Math.max(10, Math.round(bigSize * 0.75));
+      }
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       // 运算符号 + 数值（+1 / ×1.18 / −35%）
-      const label = `${u.amt}`;
-      ctx.font = `800 ${bigSize}px ${FONT}`;
-      const amtW = ctx.measureText(label).width;
-      ctx.font = `800 ${opSize}px ${FONT}`;
-      const opW = ctx.measureText(u.op).width;
       const startX = cx - (opW + amtW) / 2;
-      const midY = top + ph * 0.42;
+      const midY = top + ph * 0.49;
 
       ctx.textAlign = 'left';
       ctx.font = `800 ${opSize}px ${FONT}`;
@@ -7202,14 +7769,31 @@ export class Renderer {
       ctx.fillStyle = '#fff8ea';
       ctx.fillText(label, startX + opW, midY);
 
-      // 说明文字
+      // 说明文字：默认一行；合并后的"致命一击"有两行（暴击率 / 暴伤）。
+      // 长文案自动缩字号，免得"蝴蝶弹道"这类词顶出卡片。
       ctx.textAlign = 'center';
-      ctx.font = `600 ${Math.max(9, Math.round(ph * 0.185))}px ${FONT}`;
+      const line1 = u.short || '';
+      const line2 = u.short2 || '';
+      let fs2 = Math.max(9, Math.round(ph * (line2 ? 0.145 : 0.175)));
+      const maxW = pwPx * 1.62;
+      const fit = () => {
+        ctx.font = `600 ${fs2}px ${FONT}`;
+      };
+      fit();
+      while (fs2 > 8 && Math.max(ctx.measureText(line1).width, ctx.measureText(line2).width) > maxW) {
+        fs2 -= 1;
+        fit();
+      }
       ctx.lineWidth = Math.max(2.5, ph * 0.05);
       ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      ctx.strokeText(u.short, cx, top + ph * 0.74);
       ctx.fillStyle = active ? '#ffffff' : 'rgba(226,232,240,0.9)';
-      ctx.fillText(u.short, cx, top + ph * 0.74);
+      const lineY = line2 ? top + ph * 0.72 : top + ph * 0.77;
+      ctx.strokeText(line1, cx, lineY);
+      ctx.fillText(line1, cx, lineY);
+      if (line2) {
+        ctx.strokeText(line2, cx, lineY + fs2 * 1.18);
+        ctx.fillText(line2, cx, lineY + fs2 * 1.18);
+      }
     }
   }
 
@@ -7777,8 +8361,11 @@ export class Renderer {
    */
   _drawAmbient(ctx, game) {
     const T = CFG.theme;
-    // 【用户 m02901】浮尘按画质档取前 N 颗（低档 0 颗 = 整层不画）
-    const want = Math.round(44 * QUALITY.prop.motes);
+    // 【用户 2026-12-07】"粒子太多，尤其桥面遮挡视线"：44 → 18 颗、整体压暗、
+    // 尺寸收小。这一层是**画在所有东西之上**的（见 draw 的调用顺序），
+    // 颗数一多就等于在桥面上糊一层灰。
+    const FX = CFG.fx || {};
+    const want = Math.round((FX.motes || 18) * QUALITY.prop.motes);
     if (want <= 0) return;
     if (!this._motes) {
       let s = 0x51ed2701;
@@ -7810,8 +8397,8 @@ export class Renderer {
       const p = this.cam.project(m.x + Math.sin(t * m.sway + m.ph * 9) * 0.12, z);
       const y = p.y - k * p.s * 0.5;
       if (y < -20 || y > this.h + 20 || p.s < 6) continue;
-      const a = (1 - k) * 0.42 + 0.08;
-      const r2 = Math.min(4.2, Math.max(0.5, m.size * (0.35 + p.s * 0.012)));
+      const a = ((1 - k) * 0.75 + 0.25) * (FX.moteAlpha || 0.26);
+      const r2 = Math.min(3.0, Math.max(0.5, m.size * (0.30 + p.s * 0.010)));
       ctx.fillStyle = m.warm ? `rgba(255,196,128,${a})` : `rgba(${T.starRGB || '220,235,255'},${a * 0.62})`;
       ctx.beginPath();
       ctx.arc(p.x, y, r2, 0, TAU);
@@ -8606,13 +9193,16 @@ export class Renderer {
     // 第四关是【独角兽冲锋】（用户 m04749）：粉色 + 金色，还要显示"这一局还剩几次"
     const fantasy = CFG.level.skin === 'fantasy';
     const cap = (fantasy && CFG.level.strikeCap) ? CFG.level.strikeCap + (game.strikeCapBonus || 0) : 0;
+    // 【用户 2026-12-07】「独角兽加能」给的是"立即就绪"的免费次数：
+    // 它不占充能、也不占一局次数，所以角标显示"剩余次数 + 免费次数"。
+    const free = game.freeStrikes || 0;
     const left = cap ? Math.max(0, cap - (game.strikeUses || 0)) : 0;
-    const spent = cap > 0 && left <= 0;
+    const spent = cap > 0 && left <= 0 && free <= 0;
     const accent = fantasy ? '#ffb6e6' : pvz ? '#ff6a4a' : ocean ? '#7df9ff' : '#8bf58b';
     const accentSoft = fantasy ? 'rgba(255,182,230,' : pvz ? 'rgba(255,150,120,' : ocean ? 'rgba(125,249,255,' : 'rgba(160,255,170,';
 
     const charge = clamp(game.energy / CFG.charge.max, 0, 1);
-    const full = charge >= 1 && !spent;
+    const full = !spent && (charge >= 1 || free > 0);
     const pulse = 0.5 + 0.5 * Math.sin(this.time * 5.2);
 
     if (full) {
@@ -8709,6 +9299,7 @@ export class Renderer {
     ctx.fillStyle = full ? accent : spent ? 'rgba(150,150,160,0.65)' : 'rgba(200,208,220,0.7)';
     const sub = spent ? '已用完' : full ? '点我' : `${Math.floor(charge * 100)}%`;
     ctx.fillText(sub, cx, cy + R * 0.46);
+    // 免费次数不用画充能环：环还是空的，但按钮已经亮着（full 为真）
     // 第四关：右上角标"这一局还剩几次"（用户 m04749 的一局 2~3 次）
     if (cap > 0) {
       const bx = cx + R * 0.78;
@@ -8722,7 +9313,7 @@ export class Renderer {
       ctx.stroke();
       ctx.font = `800 ${Math.round(R * 0.34)}px ${FONT}`;
       ctx.fillStyle = spent ? 'rgba(180,180,190,0.8)' : '#ffd76a';
-      ctx.fillText(String(left), bx, by + R * 0.01);
+      ctx.fillText(String(left + free), bx, by + R * 0.01);
     }
     ctx.textBaseline = 'alphabetic';
   }

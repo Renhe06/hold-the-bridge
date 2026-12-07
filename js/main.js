@@ -1496,7 +1496,8 @@ function syncGain(dt) {
     const g = game.lastGain;
     if (g) {
       setText(el.gainToast, 'gain', `${g.op}${g.amt}  ${g.name}`);
-      el.gainToast.style.setProperty('--c', TAG_COLOR[g.tag] || '#ffd166');
+      // 【用户 2026-12-07】奖励墙逐条有自己的颜色，飘字跟着那条走，别再用类别色
+      el.gainToast.style.setProperty('--c', g.color || TAG_COLOR[g.tag] || '#ffd166');
       gainT = 1.7;
     }
   }

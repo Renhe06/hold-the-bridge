@@ -152,12 +152,18 @@ export class Game {
     // CFG.level.strikeCap（第三关之前 = null 表示没有上限）。
     this.unicorns = [];
     this.strikeUses = 0;
-    this.strikeCapBonus = 0; // 第四关「独角兽加能」攒出来的额外次数
+    this.strikeCapBonus = 0; // 第四关「独角兽加能」攒出来的额外次数（旧字段，保留兼容）
+    // 【用户 2026-12-07】「独角兽加能」改成"立即就绪、无需充能"：
+    // 每吃一块就存一次免费次数，点按钮先扣这里，不消耗充能、也不占 strikeUses 限额。
+    this.freeStrikes = 0;
+    // 【用户 2026-12-07】「精灵祝福」改成"不论英雄都多一条蝴蝶弹道"：
+    // 单独记条数，不占 weapon.bullets 的上限（弹道已满时也不会白给）。
+    this.fairyLanes = 0;
     // 【用户 m14093】无尽模式四个大招：skillCast = 这一次点的是哪个按钮，
     // skillUsing = 刚才实际放的是哪个（渲染器拿它决定按钮上那圈光怎么亮）。
     this.skillCast = null;
     this.skillUsing = null;
-    this.blessMul = 1; // 第四关「精灵祝福」的攻击倍率
+    this.blessMul = 1; // 旧「精灵祝福」的攻击倍率（已不参与，保留避免其它关卡读到 undefined）
     // 角色（用户 m04749）：玩家在主界面「角色」里选过就用他的选择，
     // 没选过（第一次进游戏、this.heroId 还没有）才用关卡自带的默认值。
     this.heroId = this.heroId || (CFG.level && CFG.level.hero) || 'knight';
@@ -1832,9 +1838,14 @@ export class Game {
     if (a.chargeMul) this.energyMul *= a.chargeMul;
     if (a.strikeMul) this.strikeMul *= a.strikeMul;
     if (a.mine) this.mineStacks += a.mine; // 第二关：每波布水雷
-    // 第四关（用户 m04749）：独角兽加能 / 精灵祝福（攻击倍率）
-    if (a.uniUse) this.strikeCapBonus = (this.strikeCapBonus || 0) + a.uniUse;
-    if (a.atkMore) this.blessMul = (this.blessMul || 1) * a.atkMore;
+    // 第四关（用户 2026-12-07）：独角兽加能 = 一次"立即就绪"的免费次数；
+    // 精灵祝福 = 多一条蝴蝶弹道（不占普通弹道上限，换英雄也照样有）。
+    if (a.uniFree) {
+      this.freeStrikes += a.uniFree;
+      this.sfx.chargeReady();
+      this.addPopup(pl.x, pl.z + 2.4, '独角兽已就绪 · 随时可用', '#ffb6e6', 1.5);
+    }
+    if (a.fairyLane) this.fairyLanes = Math.min(3, this.fairyLanes + a.fairyLane);
 
     // 第三关：寒冰/炎火只改【一条】弹道（见 _noteLane）；阳光与樱桃是资源线
     let laneIdx = -1;
@@ -1853,7 +1864,7 @@ export class Game {
     if (OFFENSIVE_KEYS.includes(u.id)) this.offensivePoints += 1;
     this.updateTier();
 
-    this.lastGain = { id: u.id, name: u.name, tag: u.tag, op: u.op, amt: u.amt, short: u.short };
+    this.lastGain = { id: u.id, name: u.name, tag: u.tag, op: u.op, amt: u.amt, short: u.short, color: u.color };
     this.upgradeSeq += 1;
     this.sfx.upgrade();
     if (atZ != null) {
@@ -2030,6 +2041,34 @@ export class Game {
           seed: rand(0, Math.PI * 2),
         });
       }
+    }
+
+    // 【用户 2026-12-07】精灵祝福：在普通弹道之外再补几条"蝴蝶弹道"，
+    // 不论当前是勇者、花仙子还是默认主角都有效。它们不占 weapon.bullets 的上限，
+    // 所以弹道已经 6 条时吃到也不会白给；伤害按正常子弹算（不是效果弹的 30%）。
+    const fairyN = this.fairyLanes || 0;
+    for (let j = 0; j < fairyN; j++) {
+      const side = j % 2 ? 1 : -1;
+      const mag = CFG.weapon.spread * (0.95 + Math.floor(j / 2) * 0.55);
+      const bx = side * mag;
+      const bz = z0 + 0.04 * j;
+      const isCrit = Math.random() < w.crit;
+      this.bullets.push({
+        x: this.cam.clampToRoad(pl.x + bx, 0),
+        z: bz,
+        pz: bz,
+        vz: w.bulletSpeed,
+        dmg: w.damage * fwd * this.atkMul() * (isCrit ? w.critMul : 1),
+        crit: isCrit,
+        pierceLeft: w.pierce,
+        splash: Math.max(CFG.weapon.splash, w.splash, tier.splash),
+        ice: 0,
+        burn: 0,
+        lane: 'fairy',
+        hitSet: new Set(),
+        dead: false,
+        seed: rand(0, Math.PI * 2),
+      });
     }
 
     w.cd = Math.max(0.06, w.interval / w.rateMul);
@@ -2395,10 +2434,12 @@ export class Game {
   }
 
   canStrike() {
-    if (this.energy < CFG.charge.max) return false;
     if (this.state !== STATE.FIGHT && this.state !== STATE.PREP) return false;
-    // 第四关：一局最多 CFG.level.strikeCap 次（用户 m04749 的"1 局最多 2~3 次"），
-    // 吃到「独角兽加能」还能往上加（strikeCapBonus）
+    // 【用户 2026-12-07】「独角兽加能」给的免费次数：不看充能、不看一局上限，随时可点。
+    if (this.freeStrikes > 0) return true;
+    if (this.energy < CFG.charge.max) return false;
+    // 第四关：一局最多 CFG.level.strikeCap 次（用户 m04749 的"1 局最多 2~3 次"）。
+    // 免费次数不走 strikeUses，所以不会挤占这里的额度（3 + 3 = 最多 6 次）。
     const cap = CFG.level && CFG.level.strikeCap;
     if (cap && this.strikeUses >= cap + (this.strikeCapBonus || 0)) return false;
     return true;
@@ -2421,10 +2462,16 @@ export class Game {
 
   /** 呼叫空袭：轰炸机横穿夜空，一串导弹从天上砸下来，从远处一路犁到桥头 */
   triggerStrike() {
+    const free = this.freeStrikes > 0;
     if (!this.canStrike()) return false;
-    this.energy = 0;
     this.strikeSeq += 1;
-    this.strikeUses += 1;
+    if (free) {
+      // 免费次数：只扣这一格，充能与一局次数都不动
+      this.freeStrikes -= 1;
+    } else {
+      this.energy = 0;
+      this.strikeUses += 1;
+    }
 
     // 【用户 m14093】先看"这次点的是哪个按钮"（无尽模式四个技能）：
     // 没点名就按关卡原样分派 —— 第三关樱桃、第四关独角兽、第二关鱼雷、其它空袭。
@@ -3024,6 +3071,11 @@ export class Game {
   }
 
   spawnParticles(x, z, n, kind, color) {
+    // 【用户 2026-12-07】"粒子目前太多，尤其桥面遮挡视线"：
+    // 在源头统一打折，而不是去改几十个调用点的颗数 —— 血/火花的相对比例保持不变，
+    // 只是整体密度降下来（倍数在 CFG.fx.particleScale，想再调只改那一个数）。
+    const scale = (CFG.fx && CFG.fx.particleScale) || 1;
+    n = Math.max(1, Math.round(n * scale));
     // 【用户 m02901】粒子池上限跟画质档走（高档 420 / 中 300 / 低 200）：
     // 粒子是每帧一次 fill 的小图元，一屏几百个在弱机上很吃填充率。
     if (this.particles.length > QUALITY.prop.particles) n = Math.min(n, 3);

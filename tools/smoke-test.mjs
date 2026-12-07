@@ -28,8 +28,8 @@ const SMART = process.argv.includes('--smart');
 const SEED_ARG = process.argv.find((a) => a.startsWith('--seed='));
 const SEED = SEED_ARG ? Number(SEED_ARG.slice('--seed='.length)) : 20240613;
 const PICK_ORDER = [
-  'damage', 'rateMul', 'bullets', 'pierce', 'crit', 'critMul', 'splash', 'burn',
-  'ice', 'pulse', 'bulletSpeedMul', 'maxHp', 'shieldPerWave', 'moveMul', 'heal', 'dropChance',
+  'damage', 'rateMul', 'bullets', 'pierce', 'crit', 'burn',
+  'bulletSpeedMul', 'maxHp', 'heal',
 ];
 function makeRng(seed) {
   let a = seed >>> 0;
@@ -1453,10 +1453,16 @@ try {
   //      【m02633】第二颗（效果弹）只有正常豌豆 30% 的伤害
   {
     const { CFG: PZ, UPGRADES } = await import(pathToFileURL(path.join(ROOT, 'js', 'config.js')).href);
-    const removed = ['pulse', 'sunflower', 'splash', 'deepSea'];
+    // 【用户 2026-12-07】又删了液氮弹 / 轻装疾行 / 能量护盾 / 磁力吸取 / 超导电容 /
+    // 重装弹头 / 珊瑚装甲 / 气泡护盾 / 荆棘皮甲 / 疾风皮靴，并把破坏者并进致命一击。
+    const removed = [
+      'pulse', 'sunflower', 'splash', 'deepSea',
+      'ice', 'moveMul', 'shieldPerWave', 'dropChance', 'chargeMul', 'strikeMul',
+      'coralArmor', 'bubbleShield', 'thornHide', 'windBoots', 'critMul',
+    ];
     ok(
       removed.every((id) => !UPGRADES.some((u) => u.id === id)),
-      `奖励墙里已经摘掉这几条：${removed.join(' / ')}（脉冲 AOE、阳光 +1、子弹溅射、子弹伤害 +2）`
+      `奖励墙里已经摘掉这几条：${removed.join(' / ')}`
     );
     ok(UPGRADES.some((u) => u.id === 'damage' && u.apply.damage === 1), '子弹伤害只保留通用那条 +1（火力强化）');
 
@@ -2293,14 +2299,22 @@ try {
   game.applyUpgrade('bladeWave', null);
   ok(game.weapon.pierce >= 2, `「剑气纵横」给穿透（pierce=${game.weapon.pierce}）`);
   game.applyUpgrade('blessing', null);
-  ok(Math.abs(game.atkMul() - 1.15) < 0.001, `「精灵祝福」加攻击（atkMul=${game.atkMul().toFixed(2)}）`);
+  ok(game.fairyLanes === 1, `「精灵祝福」多一条蝴蝶弹道（fairyLanes=${game.fairyLanes}）`);
+  game.weapon.bullets = 1;
+  game.lanes = ['', '', '', '', '', '', '', ''];
+  game.bullets = [];
+  game.fire();
+  ok(game.bullets.some((b) => b.lane === 'fairy'),
+    `蝴蝶弹道真的打出去了（${game.bullets.map((b) => b.lane || '普通').join('+')}）`);
   game.applyUpgrade('uniCharge', null);
-  ok(game.strikeCapBonus === 1, `「独角兽加能」多给一次（上限 ${C4.level.strikeCap} + ${game.strikeCapBonus}）`);
+  ok(game.freeStrikes === 1, `「独角兽加能」给一次立即就绪的免费次数（${game.freeStrikes}）`);
   game.strikeUses = C4.level.strikeCap;
-  game.energy = C4.charge.max;
-  ok(game.canStrike(), '吃满上限之后还能再放一次（多了那一次）');
-  game.strikeUses = C4.level.strikeCap + game.strikeCapBonus;
-  ok(!game.canStrike(), '加出来的次数也用完之后照样点不动');
+  game.energy = 0;
+  ok(game.canStrike(), '免费次数不看充能、也不看一局上限（随时可用）');
+  game.triggerStrike();
+  ok(game.freeStrikes === 0 && game.energy === 0 && game.strikeUses === C4.level.strikeCap,
+    `免费次数只扣自己，不扣充能 / 不占一局限额（免费 ${game.freeStrikes} · 充能 ${game.energy}）`);
+  ok(!game.canStrike(), '免费次数用完之后，没充能照样点不动');
   ok(game.tier.name === (game.heroId === 'fairy' ? '花杖' : '白刃'), `第四关的武器称号走剑/法杖那条线（${game.tier.name}）`);
   game.heroId = 'fairy';
   ok(game.tier.name === '花杖', `换成花仙子之后称号跟着变（${game.tier.name}）`);
@@ -2417,8 +2431,10 @@ try {
       '花环不再限定第四关：选花仙子哪一关都围（用户 m13500）');
     ok(/this\._fairyFlowerRing\(ctx, game\);\s*\n\s*this\._drawHero\(ctx, game\);/.test(src),
       '花环画在英雄之前（是脚下装饰，不能盖住人）');
-    ok(/_drawButterflies\(ctx, game\);[\s\S]{0,120}?this\._drawHero\(ctx, game\);/.test(src),
-      '蝴蝶画在英雄之前（人物永远是焦点）');
+    ok(/_drawButterflies\(ctx, game, 'back'\);[\s\S]{0,200}?this\._drawHero\(ctx, game\);/.test(src),
+      '蝴蝶身后那半圈画在英雄之前（会被她本人挡住）');
+    ok(/this\._drawHero\(ctx, game\);[\s\S]{0,200}?this\._drawButterflies\(ctx, game, 'front'\);/.test(src),
+      '身前那半圈补在英雄之后（用户 2026-12-07：蝴蝶要围着她飞）');
 
     // 行为①：法杖光只在花仙子身上出现
     let wand = 0;
@@ -2463,6 +2479,22 @@ try {
       `蝴蝶尺寸有上限（最大一只 ${seenR.toFixed(1)}px ≤ 6.5px）`);
     ok(Math.abs(seenX - laterX) > 0.5,
       `蝴蝶真的在飞（同一只在两个时刻的 x 不同：${seenX.toFixed(1)} → ${laterX.toFixed(1)}）`);
+
+    // 行为②a'：【用户 2026-12-07】"蝴蝶是围绕花仙子飞" —— 她身边的椭圆轨道，
+    // 不是撒在整条桥上的纸屑。判据：每一只的横向偏移 ≤ 0.95 个身高，
+    // 高度落在她脚底往上 0.25~1.5 个身高之间（腰到头顶多一点）。
+    const bfPos = [];
+    renderer._butterfly = (ctx, x, y, r) => { bfPos.push({ x, y }); };
+    renderer.time = 3.2;
+    renderer._drawButterflies(renderer.ctx, game);
+    renderer._butterfly = origB;
+    const ap = cam.project(game.player.x, game.player.z);
+    const { CFG: bcfg } = await import(pathToFileURL(path.join(ROOT, 'js', 'config.js')).href);
+    const bH = Math.max(6, bcfg.hero.size * ap.s);
+    const far = Math.max(...bfPos.map((q) => Math.abs(q.x - ap.x) / bH));
+    const inBand = bfPos.every((q) => q.y < ap.y - bH * 0.20 && q.y > ap.y - bH * 1.55);
+    ok(bfPos.length >= 6 && far <= 0.95 && inBand,
+      `蝴蝶绕着花仙子飞（${bfPos.length} 只，最远 ${far.toFixed(2)} 个身高 ≤ 0.95，高度在她腰~头顶之间）`);
 
     // 行为②b：蝴蝶和花仙子绑定（用户 m10372）—— 勇者上场时一只都不该有
     let n = 0;
@@ -2803,12 +2835,16 @@ try {
 try {
   game.state = STATE.PREP;
   game.player.hp = 99; // 空跑 720 帧，别中途被咬死（死了结算面板就会被提前写一遍）
-  const { UPGRADES } = await import(pathToFileURL(path.join(ROOT, 'js', 'config.js')).href);
+  const { UPGRADES, WEAPON_TIERS: WT } = await import(pathToFileURL(path.join(ROOT, 'js', 'config.js')).href);
   for (const u of UPGRADES) {
     game.applyUpgrade(u.id);
     for (let i = 0; i < 40; i++) step(50);
   }
-  ok(true, `${UPGRADES.length} 种升级全部生效（含 4 档武器质变 ${game.tier.name}）`);
+  ok(true, `${UPGRADES.length} 种升级全部生效（武器质变推进到第 ${game.weapon.tierIdx + 1}/${WT.length} 档 · ${game.tier.name}）`);
+  // 【用户 2026-12-07】"弹道只有几种，关卡一半后就不变化了"：
+  // 档位从 4 档拉到 7 档之后，吃满一轮进攻升级至少得越过老上限（第 4 档 = 毁灭者）
+  ok(game.weapon.tierIdx >= 4,
+    `质变阶梯拉长后吃满进攻升级能越过老上限（现在第 ${game.weapon.tierIdx + 1} 档 · ${game.tier.name}）`);
   ok(checkNumbers(game, '升级后'), '选完所有升级后无 NaN');
 } catch (err) {
   failures++;
