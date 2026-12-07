@@ -50,6 +50,19 @@ window.addEventListener('error', (e) => {
     overflow: hidden; transition: opacity .3s ease;
   }
   #hud .meter i { display: block; height: 100%; width: 100%; }
+  /* 条子前面那两个字（用户 2026-12-07："在氧气和血量条前标明氧气和血量"）。
+     玩家不该靠颜色猜哪条是哪条；字放在条外，不占条内那点读数空间。 */
+  #hud .mrow {
+    display: flex; align-items: center; justify-content: center;
+    gap: 9px; margin-top: 6px;
+  }
+  #hud .mrow .lb {
+    font: 500 9.5px/1 -apple-system, "PingFang SC", sans-serif;
+    letter-spacing: .18em; color: rgba(180, 214, 228, .82);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, .9);
+    white-space: nowrap;
+  }
+  #hud .mrow .meter { margin: 0; }
   #hud .oxy {
     width: 214px; height: 12px; margin-top: 6px;
     background: rgba(120,206,232,.13);
@@ -349,8 +362,8 @@ window.addEventListener('error', (e) => {
 
 <div id="hud">
   <div class="wave" id="hWave"></div>
-  <div class="meter oxy" id="hOxyMeter"><i id="hOxyFill"></i><span class="num" id="hOxy">30s</span></div>
-  <div class="meter hp" id="hHp"><i id="hHpFill"></i></div>
+  <div class="mrow"><b class="lb">氧气</b><div class="meter oxy" id="hOxyMeter"><i id="hOxyFill"></i><span class="num" id="hOxy">30s</span></div></div>
+  <div class="mrow"><b class="lb">血量</b><div class="meter hp" id="hHp"><i id="hHpFill"></i></div></div>
   <div class="notes" id="hNotes"></div>
   <div class="obj" id="hObj">目标 · 找到同伴</div>
   <div class="band" id="hBand">水面 · 能被看见</div>

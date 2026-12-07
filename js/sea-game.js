@@ -162,7 +162,8 @@ const MATE_RESP = 6.0;
 // 改的是**上限**而不是伤害 —— 伤害数值是按"机器人硬闯 10 秒掉 74%"标定的，
 // 把它当成"这套环境有多毒"的刻度保留，那么玩家能扛多久就只剩血条长度一个旋钮。
 // 3 倍之后同样的硬闯 10 秒掉 25%，一趟完整下潜能挨住，硬闯仍然会死。
-const HP_MAX = 3;
+// 【用户 2026-12-07】"血量改为之前的一半" —— 3 → 1.5，硬闯 10 秒回到约 50%。
+const HP_MAX = 1.5;
 const DMG_HOOK = 0.030;   // 每秒（挂钩状态）
 const DMG_PLASTIC = 0.055;
 const DMG_OUTFALL = 0.10;
@@ -245,13 +246,14 @@ const PALACE_VERSE = { name: '那沉睡的宫殿', line: '若交出海底项链�
  * 不是被这片海弄死，是把自己还给它。
  */
 const SACRED_LINES = [
+  // 【用户 2026-12-07】"把唱给归来的舰和唱给满星的夜放到最前面去"。
+  '唱给归来的舰',
+  '唱给满星的夜',
   '唱给沉没的舰',
   '唱给无尽的夜',
   '唱给这世界在慢慢下潜',
   '唱给成真的寓言',
   '唱给书里的图鉴',
-  '唱给归来的舰',
-  '唱给满星的夜',
   '我听见　你无声的永别',
 ];
 
@@ -281,6 +283,10 @@ export class SeaGame {
     this.vD = 0;
     this.vL = 0;
     this.oxy = 1;
+    // 换气的迟滞开关：见 _breath 的注释（停在 0.00 时气条会反复）
+    this._airOn = false;
+    // 献祭换来的那一口气是"灌"进来的，不是啪一下满格（见 _breath 顶部）
+    this._oxyFill = 0;
     this.exposure = 0;
     this.held = false;
     this.heldT = 0;
@@ -762,6 +768,9 @@ export class SeaGame {
     this.held = true;
     this.heldT = 0;
     this._pt = { x, y };
+    // 这一次按下之后手指走了多远。献祭要求"停在珍珠前"，
+    // 普通下潜的长按不该把项链交出去（用户 2026-12-07 报的"氧气突然补满"就是它）。
+    this._pressMove = 0;
   }
 
   move(x, y) {
@@ -770,6 +779,7 @@ export class SeaGame {
     const h = this.R.h;
     const dx = x - this._pt.x;
     const dy = y - this._pt.y;
+    this._pressMove = (this._pressMove || 0) + Math.hypot(dx, dy);
     this._pt.x = x;
     this._pt.y = y;
     // 用户定版：**手指往下滑 = 往下潜**（上一版是反的，手指向下反而上浮）。
@@ -1249,7 +1259,7 @@ export class SeaGame {
   _startDoom() {
     if (this.doom || this.mode !== 'play') return;
     this.doom = true;
-    this._doomRate = Math.max(0.05, this.hp / 6.0);
+    this._doomRate = Math.max(0.0001, this.hp / 6.0);
     this.sea.call({ pan: 0, base: 58, dur: 2.6, vol: 0.10, reach: 0.2 });
   }
 
@@ -1471,6 +1481,13 @@ export class SeaGame {
    * 而不是"这一关结束，系统给你满上"。
    */
   _breath(dt) {
+    // 献祭换来的那口气：1.2 秒灌满，看得见它是怎么回来的。
+    // 上一版是 `oxy = 1`，玩家只看到"气条啪一下满了" —— 读作 bug，不是读作交易。
+    if (this._oxyFill > 0) {
+      const add = Math.min(this._oxyFill, dt * 1.2);
+      this.oxy = Math.min(1, this.oxy + add);
+      this._oxyFill -= add;
+    }
     // 油污**不封住换气**。这一点很关键：海面是整局唯一的补给点，
     // 把它锁死等于让所有人必死。油污的代价是"你在油里最显眼" ——
     // 能呼吸，但每一次呼吸都在被看着。见 _kit 里的 slick 分支。
@@ -1479,7 +1496,14 @@ export class SeaGame {
     // 上一版 air 门槛是 0.025，等于贴在水平面下一点点就能回气 —— 玩家学会赖在 0.02 不动，
     // 气不涨也不掉，海面成了免费的呼吸区。现在**只有 depth < 0（头真的出水）才算换气**；
     // 其余深度一律按下面的曲线费气，贴着水面也一样。
-    const air = this.depth < 0;
+    //
+    // 【用户 2026-12-07】"开局一直静止不动，氧气条反复" —— 鲸停在 0.00 时，
+    // depth 在 0 附近一帧正一帧负，`depth < 0` 于是来回翻：掉两格又跳回去。
+    // 改成迟滞：真的跃出去（< -0.015）才进气，浮回 0.02 以上才断气；
+    // 中间这段保持上一次的状态，边界上不再抖。
+    if (this.depth < -0.015) this._airOn = true;
+    else if (this.depth > 0.02) this._airOn = false;
+    const air = this._airOn;
 
     if (above) this.exposure = Math.min(1, this.exposure + dt * 0.34);
 
@@ -1592,7 +1616,15 @@ export class SeaGame {
    * 交出去换一次完整的呼吸，代价是图鉴永远少一页。
    */
   _sacrifice(dt) {
-    const can = this.necklace && this.oxy < 0.22 && this.depth > 0.45 && this.heldT > 0.3;
+    // 【用户 2026-12-07】"在海里快没氧气的时候有时会突然瞬间补满" ——
+    // 根因就是这里：原来只要「气少 + 够深 + 按住 1.4 秒」就成立，
+    // 而按住下潜是这游戏最常做的动作，于是项链被悄悄交出去、气被瞬间灌满。
+    // 现在必须**停在珍珠前面**（宫殿柱脚那颗）并且**手指基本没动**：
+    // 它变回一个地点上的仪式，而不是一次普通的下潜。
+    const pearl = this.kit.find((t) => t.type === 'pearl');
+    const atPearl = !!pearl && Math.abs(this.lat - pearl.lat) < 0.55 && this.depth > 0.72;
+    const still = (this._pressMove || 0) < this.R.w * 0.05;
+    const can = this.necklace && atPearl && still && this.oxy < 0.22 && this.heldT > 0.3;
     if (!can) {
       this.sacrificeT = Math.max(0, this.sacrificeT - dt * 2);
       return;
@@ -1602,7 +1634,8 @@ export class SeaGame {
     if (this.sacrificing) {
       this.necklace = false;
       this.sacrificing = false;
-      this.oxy = 1;
+      // 不是啪一下满格：交给 _breath 用 1.2 秒灌进去
+      this._oxyFill = 1;
       this.exposure = 0;
       this.lost += 1;
       // 【用户 2026-12-07】删掉"你把它交出去了。它没有回来。"——
@@ -5009,7 +5042,7 @@ export class SeaGame {
       // 头真的出水面了没有。换气只认这一条（见 _breath）：
       // depth < 0 才是真的把头探出去，HUD 靠它把"到了水面附近"和"喝到空气"分开。
       // （2026-11-25 起门槛从 0.025 收到 0：贴着水面也不能回气。）
-      atAir: this.depth < 0,
+      atAir: !!this._airOn,
       singing: this.singing,
       voices: this.voices,
       voicesAll: 7,

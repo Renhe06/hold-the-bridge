@@ -2685,10 +2685,22 @@ try {
         '跃：只有神圣结局才显示「下一关 / 返回首页」');
       // 【用户 2026-12-07】集齐六个音 = 持续快速掉血 + 边框轻闪，流干才死。
       ok(/this\.doom = true/.test(seaGameSrc)
-         && /this\._doomRate = Math\.max\(0\.05, this\.hp \/ 6\.0\)/.test(seaGameSrc)
+         && /this\._doomRate = Math\.max\(0\.0001, this\.hp \/ 6\.0\)/.test(seaGameSrc)
          && /this\.hp = Math\.max\(0, this\.hp - this\._doomRate \* dt\)/.test(seaGameSrc)
          && /_die\('hp'\)/.test(seaGameSrc),
         '跃：集齐六个音后持续快速掉血（约 6 秒），流干才进神圣结局');
+      ok(/const HP_MAX = 1\.5;/.test(seaGameSrc),
+        '跃：血量上限 1.5（用户 2026-12-07：改成之前 3 的一半）');
+      // 换气迟滞：停在 0.00 时 depth 一帧正一帧负，气条会"掉两格又跳回去"。
+      ok(/if \(this\.depth < -0\.015\) this\._airOn = true;/.test(seaGameSrc)
+         && /else if \(this\.depth > 0\.02\) this\._airOn = false;/.test(seaGameSrc)
+         && /atAir: !!this\._airOn,/.test(seaGameSrc),
+        '跃：换气带迟滞，开局静止时氧气条不再反复');
+      ok(/<b class="lb">氧气<\/b>/.test(seaSrc) && /<b class="lb">血量<\/b>/.test(seaSrc),
+        '跃：氧气条 / 血条前面各自标了「氧气」「血量」');
+      ok(seaGameSrc.indexOf("'唱给归来的舰'") < seaGameSrc.indexOf("'唱给沉没的舰'")
+         && seaGameSrc.indexOf("'唱给满星的夜'") < seaGameSrc.indexOf("'唱给沉没的舰'"),
+        '跃：神圣八句把「唱给归来的舰 / 唱给满星的夜」排到最前');
       ok(/id="bleedWarn"/.test(seaSrc) && /@keyframes bleedflash/.test(seaSrc)
          && /H\.doom/.test(seaSrc),
         '跃：失血期间屏幕边框轻闪提醒（#bleedWarn）');
