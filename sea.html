@@ -739,6 +739,9 @@ function frameState() {
       scars: game.scars,
       mut: game.mut,
       rings: game.plasticRings,
+      // 神圣度 0~1：海洗干净的同时它自己也变（伤痕淡出、身体变实、背脊起反光）。
+      // 普通局恒为 0；只在神圣结局里非 0。
+      holy: game.holy,
       // 污染程度 0~1。这是**连续**的，和上面三个离散计数分开：
       // 三个计数是"长了什么东西"，它是"整条鲸脏到什么程度"。
       // 用户："过渡也不明显" —— 离散的东西只能阶段跳变，脏是能一点的。
@@ -1015,7 +1018,7 @@ function syncDom() {
   });
 
   // 歌词：事件驱动（用户 2026-12-07）。序号变一次 = 换了一句，
-  // 包括神圣结局那八句血字。只认序号，不猜段名 —— 同名歌词也会重播。
+  // 包括神圣结局那六句血字。只认序号，不猜段名 —— 同名歌词也会重播。
   if (H.lyricSeq !== lastLyricSeq) {
     lastLyricSeq = H.lyricSeq;
     const [tEl, dEl] = elLyric.children;

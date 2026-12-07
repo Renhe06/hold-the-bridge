@@ -1078,6 +1078,8 @@ export class SeaRenderer {
           scars: wh.scars || 0,
           mut: wh.mut || 0,
           rings: wh.rings || 0,
+          // 神圣度：伤痕淡出 / 反光变实 / 轮廓光都靠它（用户 2026-12-07 晚）
+          holy: wh.holy || 0,
           // 污染层：0~1 的脏污。和伤痕一样，漏传 = 整层不存在。
           grime: wh.grime || 0,
         });

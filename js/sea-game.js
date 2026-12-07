@@ -239,16 +239,15 @@ const SURFACE_VERSES = [
 const PALACE_VERSE = { name: '那沉睡的宫殿', line: '若交出海底项链，我们能不能幸免。' };
 
 /**
- * 神圣结局的八句（用户 2026-12-07）。
+ * 神圣结局的六句（用户 2026-12-07）。
  *
  * 只有集齐六个音再死才会出现：海一点点变清、塑料/钩/网/沉船一件件消失，
- * 这八句按顺序浮出来，血字样式。它是"死"的另一种写法 ——
+ * 这六句按顺序浮出来，血字样式。它是"死"的另一种写法 ——
  * 不是被这片海弄死，是把自己还给它。
  */
 const SACRED_LINES = [
-  // 【用户 2026-12-07】"把唱给归来的舰和唱给满星的夜放到最前面去"。
-  '唱给归来的舰',
-  '唱给满星的夜',
+  // 【用户 2026-12-07】"删除「唱给归来的舰」「唱给满星的夜」这两句"。
+  // 这两句是上一版按"排到最前"加进来的，现在整段删掉，八句 → 六句。
   '唱给沉没的舰',
   '唱给无尽的夜',
   '唱给这世界在慢慢下潜',
@@ -663,6 +662,20 @@ export class SeaGame {
     return clamp(this.soil * (1 - this.clearK), 0, 1);
   }
 
+  /**
+   * 神圣度 0~1（用户 2026-12-07 晚："不仅消失还要反光变实，要神圣圣洁一点"）。
+   *
+   * 它和海是两条线：clearK 是"海被洗干净"，holy 是"它自己变了"。
+   * 让 holy 比 clearK 晚一点起（0.12 的延迟）：先看见水在清，
+   * 再看见它跟着变实、背上起反光 —— 顺序反了就成了"它一变，海才变"。
+   *
+   * 渲染层只读这一个数：伤痕淡出、深处雾化退掉、高光与轮廓光叠上去
+   * （见 sea-whale.js 的 draw）。普通局里它恒为 0，不参与任何计算。
+   */
+  get holy() {
+    return clamp((this.clearK - 0.12) / 0.88, 0, 1);
+  }
+
   /** 珊瑚的健康度：1 = 彩色家园，0 = 白骨。幻象时强制回到 1。 */
   get coralHealth() {
     return this.visionK > 0 ? Math.max(1 - this.murk, this.visionK) : 1 - this.murk;
@@ -833,7 +846,7 @@ export class SeaGame {
   update(dt) {
     this.t += dt;
     this.waveT = this.t;
-    // 歌词计时：所有模式共用（神圣结局的八句也走这一条）
+    // 歌词计时：所有模式共用（神圣结局的六句也走这一条）
     this.verseT = Math.max(0, this.verseT - dt);
 
     // ---- 六个音齐了：它在失血，流干就沉下去 ----
@@ -853,7 +866,7 @@ export class SeaGame {
     // 【用户 2026-12-07】"同样进入死亡结局，但更加神圣"。
     // 和普通沉底的区别不是文案，是**世界在它沉下去的过程中被洗干净**：
     // 塑料、鱼钩、渔网、沉船一件件消失，海水从褐绿回到藏蓝，
-    // 八句血字按顺序浮出来。它比普通结局长，因为这一段是"还"不是"死"。
+    // 六句血字按顺序浮出来。它比普通结局长，因为这一段是"还"不是"死"。
     if (this.mode === 'sacred') {
       this.sacredT += dt;
       this.sinkT = this.sacredT;
@@ -865,11 +878,16 @@ export class SeaGame {
       this.sinkDrop = Math.min(0.09, this.sinkDrop + dt * 0.012 * k);
       // 翻转也慢：4.2 秒翻完一圈（普通死亡 1.4 秒）
       this.deadRoll = clamp((this.sacredT - 0.6) / 4.2, 0, 1);
-      // 世界被洗干净：12 秒推到 1 —— 八句词唱完时海刚好清到底，
+      // 世界被洗干净：12 秒推到 1 —— 六句词唱完时海刚好清到底，
       // 清洗和歌词是两条同步的线，不是"先洗完再唱"。
       this.clearK = clamp((this.sacredT - 0.8) / 12.0, 0, 1);
       this.visionK = Math.max(this.visionK, this.clearK * 0.96);
-      // 污染退干净（身上的脏、水色、病灶都从 soil 长出来）
+      // 【用户 2026-12-07 晚，推翻当天早些时候那一版】
+      // "算了，还是消失好了。不仅消失还要反光变实，要神圣圣洁一点。"
+      // 所以身上的脏、病灶、尾上的塑料袋照旧退掉；血痕不是计数能渐变的，
+      // 交给渲染层按 holy 把整层伤痕淡出（见 sea-whale.js 的 draw）。
+      // 水色（murk）、档位（stage）、排污羽流本来就各自乘了 (1-clearK)，
+      // 两条线（海 / 它自己）现在是同步清的。
       this.soil = lerp(this.soil, 0, Math.min(1, dt * 0.9));
       this._derivedMarks();
       // 尾巴上的塑料袋一圈圈松开
@@ -890,7 +908,7 @@ export class SeaGame {
         b.life -= dt * 0.12;
       }
       this.blood = this.blood.filter((b) => b.life > 0);
-      // 八句血字：1.0 秒后开始，每 1.9 秒一句
+      // 六句血字：1.0 秒后开始，每 1.9 秒一句
       const lead = 1.0;
       const step = 1.9;
       const idx = Math.floor((this.sacredT - lead) / step);
@@ -903,6 +921,10 @@ export class SeaGame {
         this.endT = 0;
         this.verseT = 0;
         this.dark = 0;
+        // 伤痕在画面上早就淡到 0 了（holy=1），这里把计数也归零：
+        // 结局页那一帧起，它身上不该再有任何"这片海留下的账"。
+        this.scars = 0;
+        this.plasticRings = 0;
         this._endFade();
       }
       return;
@@ -1270,7 +1292,7 @@ export class SeaGame {
    *   ① 失血流干（主路，见 update 的 doom）
    *   ② 集齐之后又撞死（钩子、塑料、缺氧，见 _die）
    *   ③ 集齐之后自己沉到极限（见 _end('B')）
-   * 三条路的画面完全一致：它翻过去、慢慢沉底、海被洗干净、八句歌词。
+   * 三条路的画面完全一致：它翻过去、慢慢沉底、海被洗干净、六句歌词。
    */
   _beginSacred() {
     if (this.mode !== 'play') return;
@@ -1300,7 +1322,7 @@ export class SeaGame {
     this._doomRate = 0;
     this.sea.call({ pan: 0, base: reason === 'hp' ? 62 : 70, dur: 4.6, vol: 0.12, reach: 0.15 });
     // 集齐六个音之后，任何死法都是神圣结局：同样的"沉底"，
-    // 但海会在它沉下去的过程中被洗干净，八句血字依次浮出。
+    // 但海会在它沉下去的过程中被洗干净，六句血字依次浮出。
     // 没集齐就是普通沉底，没有这些变化，也没有下一关。
     if (this.codex.length >= this.mates.length) {
       this._beginSacred();
@@ -5084,6 +5106,8 @@ export class SeaGame {
       scars: this.scars,
       mut: this.mut,
       rings: this.plasticRings,
+      // 神圣度：伤痕淡出 + 反光变实都读它（见 sea-whale.js 的 draw）
+      holy: this.holy,
       hooked: this.hooked,
       damage: this.dmgFlash,
       deadReason: this.deadReason,

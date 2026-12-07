@@ -152,6 +152,9 @@ export class SeaWhale {
     b.glow = this._bakeGlow(fullBody);
     // 污染层：整条鲸慢慢变脏的那一层（连续量，画的时候只改 alpha）
     b.grime = this._bakeGrime(fullBody, w, h);
+    // 圣洁层（反光）走惰性烘焙：普通局一辈子用不到，不占这几 MB，
+    // 第一次进神圣结局时才烘（见 _sheen）。
+    b.sheen = null;
     // 深处版本：按水下雾化模型预烘一档"最深"，画的时候用 alpha 交叉淡入。
     // 不做实时 filter —— 移动端 Canvas 2D 的 filter 极慢，而且 iOS 16.4 以下根本不支持。
     const DEEP = 0.92;
@@ -298,6 +301,62 @@ export class SeaWhale {
     g.fillStyle = 'rgba(6, 30, 46, 0.62)';
     g.fillRect(0, 0, cv.width, cv.height);
     return cv;
+  }
+
+  /**
+   * 圣洁的反光层（用户 2026-12-07 晚："不仅消失还要反光变实，要神圣圣洁一点"）。
+   *
+   * 第一版做的是一层盖在背上的宽光 + 头上一颗白点，用户当场否掉：
+   * "太违和了，显得和假的一样" —— 大面积的加白在暗水里就是一块贴上去的高光纸，
+   * 而且它不跟着鲸自己的明暗走，越亮越假。
+   *
+   * 这一版只做**上缘的一条细反光**，像湿皮接住从水面下来的光：
+   *   1) 先画这一件；
+   *   2) 把同一件往下挪几像素，用 destination-out 削掉 —— 内部被挖空，
+   *      只剩下缘那一圈（厚度就是挪的像素数）；
+   *   3) 用 source-in 把这一圈染成冷白。
+   * 轮廓是贴图自己的，所以永远贴合；宽度只有几个像素，读作"反光"而不是"打光"。
+   * 不用路径、不建每帧渐变，尺寸变了才重烘。
+   */
+  _bakeSheen(src) {
+    if (!src) return null;
+    const cv = document.createElement('canvas');
+    cv.width = src.width;
+    cv.height = src.height;
+    const g = cv.getContext('2d');
+    if (!g) return null;
+    const w = cv.width;
+    const h = cv.height;
+    g.drawImage(src, 0, 0);
+    // 削内部：留一条上缘。挪得太少会断成一截一截，太多就成了描边
+    const dy = Math.max(1.5, h * 0.014);
+    g.globalCompositeOperation = 'destination-out';
+    g.drawImage(src, 0, dy);
+    // 染色：越往下越淡（尾巴那一段不该和头一样亮）
+    g.globalCompositeOperation = 'source-in';
+    const lg = g.createLinearGradient(0, 0, 0, h);
+    lg.addColorStop(0, 'rgba(255, 255, 255, 0.95)');
+    lg.addColorStop(0.55, 'rgba(226, 246, 255, 0.55)');
+    lg.addColorStop(1, 'rgba(210, 240, 255, 0.22)');
+    g.fillStyle = lg;
+    g.fillRect(0, 0, w, h);
+    return cv;
+  }
+
+  /**
+   * 惰性烘圣洁层。四件各一张（身体 / 尾鳍 / 两只胸鳍）——
+   * 必须分件，可动件转起来时高光要跟着转，否则光留在原地、读成贴纸。
+   * 一张 1000 宽的鲸约 2.8MB，四张不算小，所以普通局不烘、也不进缓存。
+   */
+  _sheen(b) {
+    if (b.sheen) return b.sheen;
+    b.sheen = {
+      body: this._bakeSheen(b.body),
+      fluke: this._bakeSheen(b.fluke),
+      fin: this._bakeSheen(b.fin),
+      finFar: this._bakeSheen(b.finFar),
+    };
+    return b.sheen;
   }
 
   /**
@@ -753,10 +812,17 @@ export class SeaWhale {
 
     paint(b, A);
     const dk = clamp(o.depth || 0, 0, 1);
+    // 神圣度：这一局走到"把自己还给它"那一步时才会 >0（见 sea-game 的 holy）。
+    // 0 = 普通，1 = 圣洁：伤痕淡尽、水吃不掉它、背上有反光、轮廓亮一圈。
+    const holy = clamp(o.holy || 0, 0, 1);
     // 0.95 而不是 1.15：按 1.15 时 depth=0.5 就混了 57% 的"最深"版本，
     // 角色在中层水里已经糊成一片 —— 玩家看不清自己控制的角色是硬伤。
     // 雾化应该"浅处几乎不生效、深处才彻底吃掉"，而不是线性地一路变暗。
-    if (dk > 0.02) paint(b.deep, Math.min(1, dk * 0.95) * A);
+    // 神圣结局例外：它沉到 0.98 也不该被水吃掉 —— "变实"就是把这一层退掉，
+    // 让它在一片洗净的深蓝里依然是有实体、有明暗的东西。
+    // 只退一半（0.55）：全退会变成"贴在水面上的剪影"，用户当场否过（"显得和假的一样"）。
+    // 留一半水色，它才还在水里。
+    if (dk > 0.02) paint(b.deep, Math.min(1, dk * 0.95) * A * (1 - holy * 0.55));
 
     // 污染层：画在伤痕**之前** —— 脏是底子，伤是皮上的口子，口子必须在脏的上面。
     // 0.06 以下是干净的（刚下水不该一脸泥），0.06~0.75 之间线性加深，
@@ -774,7 +840,9 @@ export class SeaWhale {
     // 这跟"这片海在它身上留证据"正好相反。现在只随深度轻微减弱。
     const marks = this._marks(b, o.scars | 0, o.mut | 0, o.rings | 0);
     if (marks) {
-      ctx.globalAlpha = A * (1 - dk * 0.42);
+      // 神圣结局里伤口是**合上**的：神圣度越高这一层越淡，到 1 时完全消失。
+      // 计数（scars/rings）是离散的，渐变只能落在 alpha 上 —— 否则只能整块跳没。
+      ctx.globalAlpha = A * (1 - dk * 0.42) * (1 - holy);
       ctx.drawImage(marks, -b.w / 2, -b.h / 2);
       ctx.globalAlpha = 1;
     }
@@ -785,6 +853,29 @@ export class SeaWhale {
       ctx.globalAlpha = mo * A;
       ctx.drawImage(b.mouth, -b.w / 2, -b.h / 2);
       ctx.globalAlpha = 1;
+    }
+
+    // 圣洁：海洗干净的同时它自己也变了 —— 背脊一道反光 + 一圈轮廓光。
+    // 高光必须和 paint() 用同一套变换（可动件跟着转），否则光会钉在原地。
+    if (holy > 0.01) {
+      const sh = this._sheen(b);
+      ctx.globalCompositeOperation = 'lighter';
+      // 自身微光：叠的是它自己（不是一层白）—— 亮的地方亮得多、暗的地方几乎不动，
+      // 明暗关系原样保留，所以不会把鲸刷成一块发光的纸。
+      ctx.globalAlpha = A * holy * 0.10;
+      ctx.drawImage(b.body, -b.w / 2, -b.h / 2);
+      ctx.globalAlpha = A * holy * 0.60;
+      if (sh.fluke) this._piece(ctx, sh.fluke, b.w, b.h, P.fluke[0], P.fluke[1], angFluke);
+      if (sh.finFar) this._piece(ctx, sh.finFar, b.w, b.h, P.fin[0], P.fin[1], angFinFar);
+      if (sh.body) ctx.drawImage(sh.body, -b.w / 2, -b.h / 2);
+      if (sh.fin) this._piece(ctx, sh.fin, b.w, b.h, P.fin[0], P.fin[1], angFin);
+      // 轮廓光：现成的回声光晕压淡 —— 这里是"圣光"，不是"它在叫"
+      if (b.glow) {
+        ctx.globalAlpha = A * holy * 0.14;
+        ctx.drawImage(b.glow.cv, -b.w / 2 - b.glow.pad, -b.h / 2 - b.glow.pad);
+      }
+      ctx.globalAlpha = 1;
+      ctx.globalCompositeOperation = 'source-over';
     }
 
     // 回声照亮：加色叠预烘的光晕

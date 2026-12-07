@@ -2679,7 +2679,7 @@ try {
         '跃：新增跃出海面两句 + 宫殿珍珠歌词');
       ok(/SACRED_LINES/.test(seaGameSrc) && /唱给沉没的舰/.test(seaGameSrc)
          && /我听见　你无声的永别/.test(seaGameSrc),
-        '跃：神圣结局八句在（含最后一句「我听见 你无声的永别」）');
+        '跃：神圣结局六句在（含最后一句「我听见 你无声的永别」）');
       ok(/id="veilBtns"/.test(seaSrc) && /index\.html\?next=sea/.test(seaSrc)
          && /H\.sacred/.test(seaSrc),
         '跃：只有神圣结局才显示「下一关 / 返回首页」');
@@ -2698,9 +2698,24 @@ try {
         '跃：换气带迟滞，开局静止时氧气条不再反复');
       ok(/<b class="lb">氧气<\/b>/.test(seaSrc) && /<b class="lb">血量<\/b>/.test(seaSrc),
         '跃：氧气条 / 血条前面各自标了「氧气」「血量」');
-      ok(seaGameSrc.indexOf("'唱给归来的舰'") < seaGameSrc.indexOf("'唱给沉没的舰'")
-         && seaGameSrc.indexOf("'唱给满星的夜'") < seaGameSrc.indexOf("'唱给沉没的舰'"),
-        '跃：神圣八句把「唱给归来的舰 / 唱给满星的夜」排到最前');
+      // 【用户 2026-12-07】"删除「唱给归来的舰」「唱给满星的夜」这两句"。
+      // 只查字符串字面量，不查注释：注释里会写"删掉了哪两句"，那是档案。
+      ok(!/'唱给归来的舰'|'唱给满星的夜'/.test(seaGameSrc),
+        '跃：神圣结局已删掉「唱给归来的舰 / 唱给满星的夜」两句');
+      // 【用户 2026-12-07 晚，推翻当天早些时候"不消失"那一版】"算了，还是消失好了。
+      // 不仅消失还要反光变实，要神圣圣洁一点。"
+      ok(/this\.soil = lerp\(this\.soil, 0/.test(seaGameSrc)
+         && /this\.plasticRings = Math\.max\(0, Math\.round\(this\.plasticRings/.test(seaGameSrc)
+         && /get holy\(\)/.test(seaGameSrc) && /holy: this\.holy,/.test(seaGameSrc),
+        '跃：神圣结局鲸身上的脏与塑料袋照旧消失，并暴露 holy（神圣度）');
+      {
+        const whaleSrc = fs.readFileSync(path.join(ROOT, 'js', 'sea-whale.js'), 'utf8');
+        const renderSrc = fs.readFileSync(path.join(ROOT, 'js', 'sea-render.js'), 'utf8');
+        ok(/holy: game\.holy,/.test(seaSrc) && /holy: wh\.holy \|\| 0/.test(renderSrc)
+           && /_bakeSheen/.test(whaleSrc) && /\(1 - holy \* 0\.55\)/.test(whaleSrc)
+           && /\(1 - holy\)/.test(whaleSrc),
+          '跃：神圣度接到贴图层 —— 伤痕淡出 / 深处雾化退掉 / 反光层');
+      }
       ok(/id="bleedWarn"/.test(seaSrc) && /@keyframes bleedflash/.test(seaSrc)
          && /H\.doom/.test(seaSrc),
         '跃：失血期间屏幕边框轻闪提醒（#bleedWarn）');
